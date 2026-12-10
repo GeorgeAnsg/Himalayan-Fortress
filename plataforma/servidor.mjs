@@ -350,7 +350,7 @@ const httpServidor = http.createServer(async (req, res) => {
   res.setHeader(
     "content-security-policy",
     "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; " +
-      `script-src 'self'; connect-src 'self' ${sockets}; manifest-src 'self'; ` +
+      `script-src 'self' 'unsafe-inline'; connect-src 'self' ${sockets}; manifest-src 'self'; ` +
       "base-uri 'none'; form-action 'self'; object-src 'none'"
   );
 
