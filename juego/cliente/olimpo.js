@@ -2580,8 +2580,10 @@ ${pasosGuia
     return false;
   })();
   const abribles = (() => {
-    const nums = new Set([...(bolsa?.cofres ?? []).map((i) => i.numero), ...(estante?.cofres ?? []).map((i) => i.numero)]);
-    const llaves = new Set([...(bolsa?.llaves ?? []).map((i) => i.numero), ...(estante?.llaves ?? []).map((i) => i.numero)]);
+    /* Solo el estante (lo que sobrevivió la noche) es abrible: la bolsa aún
+       no ha pasado la noche y no puede abrirse antes. */
+    const nums = new Set((estante?.cofres ?? []).map((i) => i.numero));
+    const llaves = new Set((estante?.llaves ?? []).map((i) => i.numero));
     return [...nums].filter((n) => llaves.has(n) && !usados.includes(n));
   })();
 
