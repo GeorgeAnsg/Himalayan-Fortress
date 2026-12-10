@@ -1,0 +1,2368 @@
+/* Olimpo de los Dioses — motor del juego.
+
+   Este archivo es la única verdad de la partida: la plataforma guarda `estado`
+   tal cual tras cada jugada y de ahí salen `publica` y `vista`. No hay estado
+   en el módulo.
+
+   El día entero está en pie (R86): amanecer con el reparto completo, compra de
+   llaves de sala, búsqueda por turnos, abrir cofres sin gastar turno y estante
+   de la cabaña. Las salas viven en `olimpo/salas.js` y el motor solo las abre.
+
+   Lo que falta, y se enchufa aquí sin tocar la plataforma:
+
+     · Sala del Dios (R32–R38): pista compartida + escondite.
+     · Noche (R108–R110): el monstruo ya entra en el campamento; falta el
+       ladrón humano con las Manos (R40, R42–R44).
+     · Sala Final (R57–R61): presentar la tabla entera. Mientras no exista, la
+       partida no se acaba sola (R60: no hay número fijo de jornadas); solo
+       termina si la mesa se queda con un jugador.
+
+   R80 ya manda: para presentarse a la validación hay que llevar la insignia
+   real, y eso se comprobará en el tramo de la Sala Final. */
+
+import { DIOSES } from "./olimpo/matriz.js";
+import { azarDe, barajar, hermanosDe, sortearLinajes } from "./olimpo/linaje.js";
+import { cuadroParaEstado, nuevaSemilla, prepararCuadro } from "./olimpo/partida.js";
+import { CASETAS, nombreCaseta, plano as planoCampamento, saquear, sortearNoche, azar } from "./olimpo/noche.js";
+import {
+  ELECCIONES,
+  HUECOS,
+  OBJETOS,
+  NOMBRE_OBJETO,
+  botinVacio,
+  dichosDelDia,
+  entrar as entrarEnSala,
+  repartir,
+  vistaPublica,
+} from "./olimpo/salas.js";
+
+/* R87: se empieza con 3 dracmas. No hay ingreso fijo al amanecer (R30): el
+   dinero sale de las salas, y quien no entra no cobra. */
+export const DRACMAS_INICIALES = 3;
+
+/* R29, R82: cada jugador entra en **dos** salas por día —la que elige y la que
+   deja apuntada— y no en más. Con doce puertas, la gracia es elegir cuáles. */
+export const SALAS_POR_DIA = 2;
+
+/* R116: la casa paga en salas. Llevando la insignia de tu padre abres **dos**
+   salas al día; de farol, **una**. La ventaja va con la insignia puesta, no con
+   el linaje: en cuanto te cambias, ese mismo día ya solo tienes una. */
+export function salasDelDia(estado, jugadorId) {
+  const linaje = estado.linaje?.[jugadorId];
+  const farol = estado.farol?.[jugadorId] ?? linaje;
+  /* R116: de farol no hay segunda sala. */
+  const base = farol && farol !== linaje ? 1 : SALAS_POR_DIA;
+  const bonus = estado.jugadores?.[jugadorId]?.bonusSalas ?? 0;
+  const bonusSos = estado.jugadores?.[jugadorId]?.bonusSospechas ? 1 : 0;
+  return base + bonus + bonusSos;
+}
+
+/* Los veinte nombres con los que un semidiós puede esconder el suyo —diez de
+   chico y diez de chica—: la mesa ve el nombre griego, nunca el de la cuenta.
+   Se elige al empezar el día y el que ya lleva otro desaparece de la lista. */
+export const NOMBRES_CHICOS = [
+  "Perseo",
+  "Teseo",
+  "Heracles",
+  "Aquiles",
+  "Orfeo",
+  "Jasón",
+  "Ulises",
+  "Belerofonte",
+  "Dédalo",
+  "Hipólito",
+];
+export const NOMBRES_CHICAS = [
+  "Atalanta",
+  "Casandra",
+  "Helena",
+  "Penélope",
+  "Andrómeda",
+  "Antígona",
+  "Electra",
+  "Medea",
+  "Ariadna",
+  "Ifigenia",
+];
+export const NOMBRES_GRIEGOS = [...NOMBRES_CHICOS, ...NOMBRES_CHICAS];
+const GENERO_NOMBRE = Object.fromEntries([
+  ...NOMBRES_CHICOS.map((n) => [n, "chico"]),
+  ...NOMBRES_CHICAS.map((n) => [n, "chica"]),
+]);
+
+/* Las seis secciones del esquema, tal y como las ve el tablero. */
+export const SECCIONES = [
+  { clave: "inicio", titulo: "Linaje e insignias", estado: "listo" },
+  { clave: "dia", titulo: "Día: salas y dracmas", estado: "listo" },
+  { clave: "sala", titulo: "Sala del Dios", estado: "pendiente" },
+  { clave: "noche", titulo: "Noche y Manos", estado: "pendiente" },
+  { clave: "auditoria", titulo: "Auditoría 5x5", estado: "listo" },
+  { clave: "final", titulo: "Validación", estado: "pendiente" },
+];
+
+/* Azar del servidor para las tiradas que no dependen de la semilla del cuadro
+   (la aparición del padre, por ejemplo). Nunca se guarda: el resultado sí. */
+function tirar() {
+  const azar = globalThis.crypto?.getRandomValues;
+  if (azar) {
+    const caja = new Uint32Array(1);
+    azar.call(globalThis.crypto, caja);
+    return caja[0] / 4294967296;
+  }
+  return Math.random();
+}
+
+function jugadorNuevo() {
+  return {
+    dracmas: DRACMAS_INICIALES,
+    /* R83: la bolsa es lo que llevas encima y lo único robable de noche. */
+    bolsa: { cofres: [], llaves: [], objetos: [] },
+    /* El estante de la cabaña es seguro: lo que amanece en tu poder va ahí. */
+    estante: { cofres: [], llaves: [], objetos: [] },
+    /* Llaves de sala compradas hoy (R87). Se gastan al abrir su sala. */
+    llavesSala: [],
+    /* Cofres abiertos: es tu cuaderno y el marcador de lo que sabes. */
+    abiertos: [],
+    cuaderno: [],
+    dichos: [],
+    /* Reto de pulso pendiente: { sala, franjas } (R93, R94). */
+    reto: null,
+    /* Saqueo pendiente: { sala }. La búsqueda se elige después de entrar
+       (R92): cinco escondites, tres elecciones. */
+    saqueo: null,
+    /* Balanza pendiente: { sala }. Dentro está la elección de montón. */
+    balanza: null,
+    /* Eco pendiente: { sala, secuencia }: el orden de los discos a repetir. */
+    eco: null,
+    /* Pesada pendiente: { sala, rondas }: las dos bandejas con su cifra. */
+    peso: null,
+    entroHoy: false,
+    /* R29: cuántas salas ha abierto hoy (dos como mucho). */
+    entradas: 0,
+    /* Las salas en las que ya has entrado hoy: ninguna se repite. */
+    visitadas: [],
+    padreHoy: false,
+    /* Caseta del campamento donde duerme esta noche (R41). Se elige en secreto,
+       salvo si vas de farol: esa se dice a la vista (R122). */
+    escondite: null,
+    /* R117: a quién roba esta noche el farsante. Elige personas de su sala y de
+       cada una se lleva una cosa; se vacía al amanecer. */
+    robo: [],
+    /* Lo que pasó la última noche, solo para sus ojos (R109, R110). */
+    noche: null,
+    /* Última sala en la que ha entrado hoy, solo para el tablero. */
+    sala: null,
+    /* Regalo de la fogata verde pendiente de recoger (en su casa). */
+    regaloVerde: null,
+    /* Día en que recogió el último regalo de fogata verde. */
+    ultimoRegaloRecogidoDia: 0,
+  };
+}
+
+/* El orden del día rota: cada jornada empieza a elegir uno más adelante, así
+   que quien va primero hoy va último mañana (R24). */
+function ordenDelDia(estado) {
+  const n = estado.orden.length;
+  return Array.from({ length: n }, (_, k) => estado.orden[(estado.inicio + k) % n]);
+}
+
+/* Modo taller: mientras se construyen las salas no hay turnos ni noche. Cualquiera
+   puede entrar cuando quiera y, al cerrar sus dos salas, amanece al instante para
+   volver a empezar. Es solo para hacer las salas de dos en dos; cuando estén las
+   doce, se pone en false y vuelven las reglas de turno y de noche. */
+let MODO_TALLER = false;
+
+/* A quién le toca elegir sala. La plataforma ve `turno() → null` para que
+   cualquiera pueda abrir un cofre fuera de turno (R84); este es el turno
+   interno del día, el que se publica en `publica.turno`. */
+function turnoDia(estado) {
+  if (estado.final) return null;
+  if (estado.fase !== "dia") return null;
+  return ordenDelDia(estado).find((id) => !estado.hechos.includes(id)) ?? null;
+}
+
+function todosFaroles(estado) {
+  return estado.orden.every((id) => !!estado.farol[id]);
+}
+
+/* R117: el farsante roba como mucho a dos personas por noche (una o dos, según
+   quién haya en su sala). De cada una se lleva una cosa. */
+const ROBO_MAXIMO = 2;
+
+/* El farsante (R117): lleva encendida una insignia que no es la de su padre. */
+function esFarsante(estado, jugadorId) {
+  const farol = estado.farol?.[jugadorId] ?? null;
+  return !!farol && farol !== estado.linaje?.[jugadorId];
+}
+
+/* Los que están sentados en su sala esa noche: los que llevan su misma
+   insignia. De ellos roba el farsante, uno por uno (R117). */
+function enSuSala(estado, jugadorId) {
+  const farol = estado.farol?.[jugadorId] ?? null;
+  if (!farol) return [];
+  return estado.orden.filter(
+    (otro) => otro !== jugadorId && estado.farol?.[otro] === farol
+  );
+}
+
+/* R121: de momento **la insignia no se cambia**. La que enciendes en el reparto
+   (R78) es la que llevas toda la partida; falta decidir la condición. Cuando se
+   cierre, basta con poner el flag en true y vuelve la comprobación por día.
+   R80: para presentarse a la validación hay que llevar la insignia real; eso se
+   mira en la Sala Final. */
+const CAMBIO_INSIGNIA = false;
+
+function puedeCambiarFarol(estado, jugadorId) {
+  if (estado.final) return { puede: false, motivo: "la partida ha terminado" };
+  if (estado.cambios[jugadorId] === estado.dia) {
+    return { puede: false, motivo: "ya has cambiado de insignia hoy" };
+  }
+  const obligado = (estado.fogataRojaObligados ?? []).includes(jugadorId);
+  if (obligado) {
+    if (estado.jugadores[jugadorId]?.cambioInsigniaPendiente) return { puede: false, motivo: "ya elegiste insignia" };
+    return { puede: true, motivo: null };
+  }
+  if (!CAMBIO_INSIGNIA) return { puede: false, motivo: "la insignia no se cambia" };
+  return { puede: true, motivo: null };
+}
+
+function nombreDe(estado, id) {
+  return estado.apodos?.[id] ?? estado.nombres?.[id] ?? "alguien";
+}
+
+/* Las casas que juegan: los dioses con al menos un hijo en la mesa. La
+   insignia de una casa vacía no lleva a ninguna sala del dios, así que no se
+   ofrece ni al repartir faroles ni al cambiarlo. */
+function diosesEnMesa(estado) {
+  const presentes = new Set(Object.values(estado.linaje ?? {}));
+  return DIOSES.filter((d) => presentes.has(d));
+}
+
+/* Cada persona llega sentada con un nombre griego libre: la mesa no ve el de
+   la cuenta y dos jugadores no comparten nombre. Los bots se llaman como son. */
+function repartirApodos(estado) {
+  estado.apodos ??= {};
+  const bots = new Set(estado.bots ?? []);
+  const usados = new Set(Object.values(estado.apodos).filter(Boolean));
+  const libres = NOMBRES_GRIEGOS.filter((n) => !usados.has(n));
+  for (let i = libres.length - 1; i > 0; i--) {
+    const j = Math.floor(tirar() * (i + 1));
+    [libres[i], libres[j]] = [libres[j], libres[i]];
+  }
+  for (const id of estado.orden) {
+    if (bots.has(id) || estado.apodos[id]) continue;
+    const nombre = libres.shift();
+    if (nombre) estado.apodos[id] = nombre;
+  }
+}
+
+function nombreSala(estado, id) {
+  return estado.salas.find((s) => s.id === id)?.nombre ?? "una sala";
+}
+
+/* Lo que ya sabe un jugador, para saber quién va último (R106). No se publica:
+   solo decide a quién va a buscar el padre. */
+function avance(estado, id) {
+  const yo = estado.jugadores[id];
+  const cofres = yo.abiertos.length + yo.bolsa.cofres.length + yo.estante.cofres.length;
+  return { sabe: yo.abiertos.length + yo.dichos.length, cofres, dracmas: yo.dracmas };
+}
+
+function ultimo(estado) {
+  let peor = null;
+  for (const id of ordenDelDia(estado)) {
+    /* Tu dios no se aparece si vas de farol. */
+    if (esFarsante(estado, id)) continue;
+    if (peor === null) {
+      peor = id;
+      continue;
+    }
+    const a = avance(estado, peor);
+    const b = avance(estado, id);
+    if (b.sabe < a.sabe) peor = id;
+    else if (b.sabe === a.sabe && b.cofres < a.cofres) peor = id;
+    else if (b.sabe === a.sabe && b.cofres === a.cofres && b.dracmas < a.dracmas) peor = id;
+  }
+  return peor;
+}
+
+/* Objetos que aún no tiene nadie: hay una sola copia de cada uno por partida
+   (R48), así que solo vuelven al reparto los que nadie ha recogido. */
+/* R104: el botín tiene seis formas, pero los objetos todavía no están metidos
+   en el juego. Mientras no lo estén no se reparten: una bolsa con un objeto
+   sin definir salía como un hueco de más en la recompensa. Se enciende a true
+   el día que el catálogo esté cerrado. */
+const OBJETOS_EN_JUEGO = true;
+
+function objetosLibres(estado) {
+  if (!OBJETOS_EN_JUEGO) return [];
+  const enMesa = new Set();
+  for (const id of estado.orden) {
+    const yo = estado.jugadores[id];
+    for (const o of yo.bolsa.objetos) enMesa.add(o);
+    for (const o of yo.estante.objetos) enMesa.add(o);
+  }
+  return OBJETOS.filter((o) => !enMesa.has(o));
+}
+
+/* El reparto del amanecer (R112, R81, R88) y el reset del día. */
+function nuevoDia(estado) {
+  const { salas, reserva } = repartir({
+    semilla: estado.cuadro.semilla,
+    dia: estado.dia,
+    cofres: estado.cuadro.cofres,
+    llaves: estado.cuadro.llaves,
+    objetos: objetosLibres(estado),
+  });
+
+  estado.salas = salas;
+  estado.reserva = reserva;
+  estado.dichos = dichosDelDia(salas);
+  estado.hechos = [];
+  estado.acusaciones = [];
+
+  /* Fogata: cada casa (dios) tira por su cuenta. Roja o azul por casa cada 3
+     días (mutuamente excluyentes por casa), verde cada 2 días. */
+  const diosesMesaFog = diosesEnMesa(estado);
+  const fogatasRoja = [];
+  const fogatasAzul = [];
+  const fogatasVerde = [];
+  if (estado.dia % 3 === 0) {
+    for (const dios of diosesMesaFog) {
+      const hayImpostorCasa = estado.orden.some(
+        (id) => esFarsante(estado, id) && (estado.farol?.[id] ?? estado.linaje?.[id]) === dios
+      );
+      if (hayImpostorCasa && Math.random() < 0.5) {
+        fogatasRoja.push(dios);
+      } else {
+        if (Math.random() < 0.5) fogatasAzul.push(dios);
+      }
+    }
+  }
+  if (estado.dia % 2 === 0) {
+    for (const dios of diosesMesaFog) {
+      if (Math.random() < 0.5) fogatasVerde.push(dios);
+    }
+  }
+  estado.fogatasRoja = fogatasRoja;
+  estado.fogatasAzul = fogatasAzul;
+  estado.fogatasVerde = fogatasVerde;
+  /* Derivados (compatibilidad). */
+  estado.fogataRoja = fogatasRoja.length > 0;
+  estado.fogataAzul = fogatasAzul.length > 0;
+  estado.fogataVerde = fogatasVerde.length > 0;
+  estado.fogataAzulDios = fogatasAzul.length ? fogatasAzul[0] : null;
+  estado.fogataAzulCaseta = null;
+
+  /* La revelación de la fogata roja se renueva cada día. */
+  estado.fogataRojaRevelado = null;
+  estado.fogatasRojaRevelado = {};
+  estado.fogataRojaObligados = [];
+
+  /* Fogata verde: el regalo se concede al amanecer a los hijos de las casas
+     con fogata verde, y se recoge en la Sala (casa), no en las salas de pruebas. */
+  for (const id of estado.orden) {
+    const yo = estado.jugadores[id];
+    if (!yo || yo.regaloVerde) continue;
+    /* Tras recoger un regalo, no se concede otro hasta que pase al menos un
+       día: evita que el mismo jugador vuelva a ver el regalo al día siguiente. */
+    if ((yo.ultimoRegaloRecogidoDia ?? 0) > 0 && estado.dia - yo.ultimoRegaloRecogidoDia < 2) continue;
+    const insignia = estado.farol?.[id] ?? estado.linaje?.[id] ?? null;
+    if (!insignia || !(estado.fogatasVerde ?? []).includes(insignia)) continue;
+    const clase = Math.random() < 0.5 ? "cofre" : "llave";
+    const campo = clase === "cofre" ? "cofres" : "llaves";
+    const tenidos = new Set([...(yo.bolsa?.[campo] ?? []), ...(yo.estante?.[campo] ?? [])]);
+    let faltante = Array.from({ length: 10 }, (_, i) => i + 1).find((n) => !tenidos.has(n));
+    if (!faltante) faltante = Math.floor(Math.random() * 10) + 1;
+    yo.regaloVerde = { clase, numero: faltante, dios: insignia };
+  }
+
+  /* Castigos pendientes del día anterior: se aplican al amanecer. */
+  for (const id of estado.orden) {
+    const yo = estado.jugadores[id];
+    if (yo.castigoPendiente) {
+      const dios = yo.castigoPendiente;
+      const est = yo.estante;
+      for (let i = 0; i < 2; i++) {
+        if (est.cofres.length) {
+          const idx = Math.floor(Math.random() * est.cofres.length);
+          est.cofres.splice(idx, 1);
+        }
+      }
+      for (let i = 0; i < 2; i++) {
+        if (est.llaves.length) {
+          const idx = Math.floor(Math.random() * est.llaves.length);
+          est.llaves.splice(idx, 1);
+        }
+      }
+      estado.farol[id] = estado.linaje?.[id];
+      yo.castigoPendiente = null;
+      yo.castigoRecibido = dios;
+      estado.cronica ??= [];
+      estado.cronica.push({
+        dia: estado.dia,
+        jugadorId: id,
+        nombre: nombreDe(estado, id),
+        insignia: dios,
+        tipo: "castigo",
+        botin: null,
+        texto: `${nombreDe(estado, id)} fue visitado por ${dios} y devolvió su insignia.`,
+      });
+    }
+  }
+
+  /* A partir del día 5, cada dos días, el que menos augurios tenga recibe la
+     visita de su padre real en una de sus salas y un augurio. */
+  if (estado.dia >= 5 && estado.dia % 2 === 1) {
+    let elegido = null;
+    let minAug = Infinity;
+    for (const id of estado.orden) {
+      const yo = estado.jugadores[id];
+      /* Solo los fieles (farol === linaje) pueden recibir la visita del padre. */
+      if (esFarsante(estado, id)) continue;
+      const aug = (yo.cuaderno ?? []).length;
+      if (aug < minAug) { minAug = aug; elegido = id; }
+    }
+    if (elegido) {
+      estado.jugadores[elegido].padreVisitaPendiente = true;
+    }
+  }
+
+  /* Castigo del dios impostado: quien lleva más de 3 días una insignia ajena
+     puede ser visitado por ese dios, que le roba 2 cofres y 2 llaves del arcón
+     y le obliga a volver a su insignia real. */
+  for (const id of estado.orden) {
+    const yo = estado.jugadores[id];
+    const linaje = estado.linaje?.[id];
+    const farol = estado.farol?.[id];
+    if (farol && linaje && farol !== linaje) {
+      yo.diasImpostando = (yo.diasImpostando ?? 0) + 1;
+      if (yo.diasImpostando > 3 && Math.random() < 0.5) {
+        /* El castigo se aplica al día siguiente (tras pasar la noche). */
+        yo.castigoPendiente = farol;
+        yo.diasImpostando = 0;
+      }
+    } else {
+      yo.diasImpostando = 0;
+    }
+  }
+  /* La crónica guarda todos los días: el cliente la agrupa por jornada. */
+  if ((estado.cronica?.length ?? 0) > 400) estado.cronica = estado.cronica.slice(-400);
+
+  /* R81: lo que se llevó la noche vuelve a la mesa al amanecer. Cajas, llaves
+     y objetos vuelven por su cuenta (siguen en el cuadro o ya no los tiene
+     nadie); los dracmas robados se reparten entre las salas del día. */
+  if (estado.mesa?.dracmas > 0) {
+    const desde = (Number(estado.dia) || 1) % salas.length;
+    for (let i = 0; i < estado.mesa.dracmas; i++) salas[(desde + i) % salas.length].contenido.dracmas += 1;
+    estado.mesa.dracmas = 0;
+  }
+
+  for (const id of estado.orden) {
+    const yo = estado.jugadores[id];
+    yo.entroHoy = false;
+    yo.entradas = 0;
+    yo.visitadas = [];
+    yo.padreHoy = false;
+    yo.reto = null;
+    yo.saqueo = null;
+    yo.balanza = null;
+    yo.eco = null;
+    yo.peso = null;
+    yo.llavesSala = [];
+    yo.sala = null;
+    yo.castigoRecibido = null;
+  }
+}
+
+/* Cierra la jornada y abre la noche. La bolsa **no** pasa al estante todavía:
+   la noche entra antes en el campamento y lo que se lleve sale de la bolsa
+   (R83, R110). El traslado al estante es cosa del amanecer (R86). */
+function cerrarDia(estado, eventos) {
+  /* En el taller no hay noche: se pasa directo al día siguiente. */
+  if (MODO_TALLER) {
+    estado.hechos = [];
+    amanecer(estado, eventos);
+    return;
+  }
+
+  estado.fase = "escondite";
+  for (const id of estado.orden) {
+    estado.jugadores[id].escondite = null;
+    estado.jugadores[id].robo = [];
+  }
+
+  eventos.push({
+    tipo: "noche",
+    texto: "Cae la noche: cada semidiós elige su caseta del campamento.",
+  });
+}
+
+/* La noche (R108–R110). El campamento es otro sitio, con su plano cuadrado
+   (R41): el monstruo entra en dos o tres casetas sorteadas **sin reemplazo** y
+   sin mirar dónde duerme nadie. En cada una agarra una cosa de cada bolsa, la
+   primera según R27, y sigue. El estante de la cabaña no se toca (R83). */
+function resolverNoche(estado, eventos) {
+  /* R123: o sale el monstruo o hay quien roba entre los semidioses, nunca las dos
+     cosas la misma noche. Si algún farsante ha marcado a alguien, la noche es
+     suya y el monstruo no entra. */
+  const hayLadrones = estado.orden.some(
+    (id) => esFarsante(estado, id) && estado.jugadores[id].robo?.length
+  );
+  /* Sin ladrones, el monstruo solo sale con un 30 % de probabilidad: el resto
+     de las noches son tranquilas. */
+  let monstruo = null;
+  let visita = [];
+  if (!hayLadrones) {
+    const r = azar(
+      ((Number(estado.cuadro?.semilla) || 1) ^ ((Number(estado.dia) || 1) * 0x9e3779b9)) >>> 0
+    );
+    if (r() < 0.3) {
+      const sorteo = sortearNoche({
+        semilla: estado.cuadro.semilla,
+        dia: estado.dia,
+      });
+      monstruo = sorteo.monstruo;
+      visita = sorteo.visita;
+    }
+  }
+  /* Todos los que roban esa noche (farsantes o con guantes): su insignia
+     se anima saliendo de su casa. */
+  const ladronesNoche = estado.orden.filter(
+    (id) => estado.jugadores[id].robo?.length
+  ).length;
+  estado.noche = {
+    dia: estado.dia,
+    monstruo,
+    visita,
+    ladrones: ladronesNoche,
+    /* Insignias de todos los que roban esa noche. */
+    ladronLinajes: estado.orden
+      .filter((id) => estado.jugadores[id].robo?.length)
+      .map((id) => estado.farol?.[id] ?? estado.linaje?.[id] ?? null)
+      .filter(Boolean),
+    /* Tras la noche se revela dónde durmió cada uno. */
+    escondites: Object.fromEntries(
+      estado.orden.map((id) => [id, estado.jugadores[id]?.escondite ?? null])
+    ),
+  };
+  estado.mesa ??= { dracmas: 0 };
+
+  for (const id of estado.orden) {
+    const yo = estado.jugadores[id];
+    yo.noche = {
+      dia: estado.dia,
+      monstruo,
+      visita: [...visita],
+      ladrones: ladronesNoche,
+      ladronLinajes: estado.orden
+        .filter((id) => estado.jugadores[id].robo?.length)
+        .map((id) => estado.farol?.[id] ?? estado.linaje?.[id] ?? null)
+        .filter(Boolean),
+      enTuCaseta: false,
+      /* La bolsa tal y como estaba al empezar la noche: la pantalla del
+         amanecer la enseña entera y marca lo que se han llevado. */
+      antes: {
+        cofres: [...yo.bolsa.cofres],
+        llaves: [...yo.bolsa.llaves],
+        objetos: [...yo.bolsa.objetos],
+        dracmas: yo.dracmas,
+      },
+      robado: botinVacio(),
+      /* R117: lo que te llevaste tú del farsante, persona a persona. */
+      robadoA: [],
+    };
+    if (!visita.includes(yo.escondite)) continue;
+
+    yo.noche.enTuCaseta = true;
+    const { robado, bolsa, dracmas } = saquear(yo);
+    yo.bolsa = bolsa;
+    yo.dracmas = dracmas;
+    yo.noche.robado = robado;
+
+    /* R81: lo que se llevan vuelve a la mesa al amanecer. Cajas, llaves y
+       objetos vuelven solos; los dracmas se guardan aquí y el reparto los
+       devuelve a las salas. */
+    estado.mesa.dracmas += robado.dracmas;
+
+    if (robado.cofres.length || robado.llaves.length || robado.dracmas || robado.objetos.length) {
+      eventos.push({
+        tipo: "robo",
+        texto: `${nombreDe(estado, id)} se despierta con la bolsa revuelta.`,
+        a: id,
+      });
+    }
+  }
+
+  /* R117: el farsante roba esa noche. De cada persona que ha elegido se lleva
+     una cosa, la primera según R27 (el molde del monstruo, R110). El robado
+     amanece con la bolsa revuelta y no sabe quién fue. */
+  for (const id of estado.orden) {
+    const ladron = estado.jugadores[id];
+    if (!esFarsante(estado, id)) continue;
+    if (!ladron.robo?.length) continue;
+    /* Las víctimas marcadas indican las casetas a visitar: se roba a todos
+       los que duerman en esas casetas, menos al farsante. */
+    const casetasMarcadas = new Set(
+      (ladron.robo ?? [])
+        .map((v) => estado.jugadores[v]?.escondite)
+        .filter(Boolean)
+    );
+    const victimas = estado.orden.filter(
+      (o) => o !== id && casetasMarcadas.has(estado.jugadores[o]?.escondite)
+    );
+    /* Sin duplicados. */
+    const vistas = new Set();
+    const unicas = victimas.filter((v) => (vistas.has(v) ? false : (vistas.add(v), true)));
+    if (!unicas.length) continue;
+    for (const victima of unicas) {
+      const suyo = estado.jugadores[victima];
+      if (!suyo || victima === id) continue;
+      suyo.noche.enTuCaseta = true;
+      const { robado, bolsa, dracmas } = saquear(suyo);
+      suyo.bolsa = bolsa;
+      suyo.dracmas = dracmas;
+      ladron.bolsa.cofres.push(...robado.cofres);
+      ladron.bolsa.llaves.push(...robado.llaves);
+      ladron.bolsa.objetos.push(...robado.objetos);
+      ladron.dracmas += robado.dracmas;
+      /* Lo que te quitan se apunta también en tu resumen de la noche, para que
+         la pantalla del amanecer pueda tachar la pieza en la bolsa. */
+      suyo.noche.robado.cofres.push(...robado.cofres);
+      suyo.noche.robado.llaves.push(...robado.llaves);
+      suyo.noche.robado.objetos.push(...robado.objetos);
+      suyo.noche.robado.dracmas += robado.dracmas;
+      ladron.noche.robadoA.push({ id: victima, nombre: nombreDe(estado, victima), robado });
+      if (robado.cofres.length || robado.llaves.length || robado.dracmas || robado.objetos.length) {
+        eventos.push({
+          tipo: "robo",
+          texto: `${nombreDe(estado, victima)} se despierta con la bolsa revuelta.`,
+          a: victima,
+        });
+      }
+    }
+  }
+
+  if (hayLadrones) {
+    eventos.push({
+      tipo: "noche",
+      texto: `La noche es de los farsantes: roban en las casetas donde duermen acompañados.`,
+    });
+  } else if (monstruo) {
+    eventos.push({
+      tipo: "noche",
+      texto: `${monstruo} recorre el campamento y empuja ${visita.length === 1 ? "una puerta" : `${visita.length} puertas`}: ${visita.map((c) => nombreCaseta(c)).join(" y ")}.`,
+    });
+  } else {
+    eventos.push({
+      tipo: "noche",
+      texto: "La noche ha sido tranquila: no ha pasado nadie.",
+    });
+  }
+}
+
+/* El amanecer (R86): lo que sobrevivió la noche pasa al estante y se rehace el
+   reparto del día siguiente. */
+function amanecer(estado, eventos) {
+  /* Cambios de insignia pendientes de la fogata roja: se aplican al amanecer. */
+  for (const id of estado.orden) {
+    const yo = estado.jugadores[id];
+    if (yo.cambioInsigniaPendiente) {
+      estado.farol[id] = yo.cambioInsigniaPendiente;
+      estado.cambios[id] = estado.dia + 1;
+      yo.cambioInsigniaPendiente = null;
+      eventos.push({ tipo: "farol", texto: `${nombreDe(estado, id)} cambia su insignia por la de ${estado.farol[id]}.`, a: id });
+    }
+  }
+  for (const id of estado.orden) {
+    const yo = estado.jugadores[id];
+    /* R83: si amanece en tu poder, es del estante y ya nadie te lo quita.
+       Los objetos se quedan en la bolsa: nunca pasan al arcón. */
+    for (const clave of ["cofres", "llaves"]) {
+      yo.estante[clave].push(...yo.bolsa[clave]);
+      yo.bolsa[clave] = [];
+    }
+    yo.escondite = null;
+    yo.robo = [];
+  }
+
+  estado.dia += 1;
+  estado.inicio = (estado.inicio + 1) % estado.orden.length;
+  estado.fase = "dia";
+  nuevoDia(estado);
+  eventos.push({
+    tipo: "dia",
+    texto: `Amanece el día ${estado.dia}: el juego vuelve a las salas.`,
+  });
+}
+
+/* Cuando ya ha elegido todo el mundo, la noche se resuelve de una vez: la
+   escena del cliente solo la enseña. */
+function cerrarNoche(estado, eventos) {
+  /* Fogata azul: por cada casa con fogata azul, los hijos de esa casa ganan +1 sala. */
+  for (const dios of estado.fogatasAzul ?? []) {
+    for (const id of estado.orden) {
+      const yo = estado.jugadores[id];
+      const farol = estado.farol?.[id] ?? estado.linaje?.[id] ?? null;
+      if (farol === dios) {
+        yo.bonusSalas = (yo.bonusSalas ?? 0) + 1;
+      }
+    }
+    eventos.push({ tipo: "fogataAzul", texto: `Fogata azul en la sala de ${dios}: los hijos de esa casa ganan una sala extra.` });
+  }
+  /* Fogata roja: esa noche arde la fogata roja. Al día siguiente, un número
+     al azar de jugadores (la mitad, redondeando arriba) debe cambiarse a una
+     insignia ajena. */
+  if ((estado.fogatasRoja ?? []).length) {
+    estado.farolAjenoObligatorio = true;
+    const n = estado.orden.length;
+    const cuantos = Math.max(1, Math.ceil(n / 2));
+    const barajado = [...estado.orden].sort(() => Math.random() - 0.5);
+    estado.fogataRojaObligados = barajado.slice(0, Math.min(cuantos, n));
+    eventos.push({ tipo: "fogataRoja", texto: `Fogata roja: ${estado.fogataRojaObligados.length} deben cambiar de insignia mañana.` });
+  }
+  resolverNoche(estado, eventos);
+  amanecer(estado, eventos);
+}
+
+function pasar(estado, jugadorId, eventos) {
+  if (!estado.hechos.includes(jugadorId)) estado.hechos.push(jugadorId);
+
+  /* Taller: el día se cierra con quien lo cierra. En cuanto alguien gasta su
+     segunda sala, amanece para todos y puede volver a elegir otras dos. */
+  if (MODO_TALLER) {
+    if (estado.jugadores[jugadorId]?.entroHoy) {
+      estado.hechos = [];
+      amanecer(estado, eventos);
+    }
+    return;
+  }
+
+  /* Cuando ya ha elegido todo el mundo —sus salas del día y su caseta—, la
+     noche se resuelve de una vez y amanece. */
+  if (estado.hechos.length >= estado.orden.length) {
+    eventos.push({
+      tipo: "noche",
+      texto: "Cae la noche: cada semidiós se retira a su caseta del campamento.",
+    });
+    cerrarNoche(estado, eventos);
+  }
+}
+
+/* R106: el padre. Al azar, en una sala de su tipo, la mitad de las veces; y una
+   vez al día va a buscar al que peor va, en la primera sala que abra. */
+function visitaPadre(estado, jugadorId, sala) {
+  const yo = estado.jugadores[jugadorId];
+  if (yo.padreHoy) return null;
+  /* Tu dios no se aparece si vas de farol. */
+  if (esFarsante(estado, jugadorId)) return null;
+
+  /* La visita es de todas las salas y la dispara la situación: al que peor va
+     le llega seguro en la primera que abra; a los demás, media de las veces.
+     Nunca más de una al día por jugador. */
+  const forzado = jugadorId === ultimo(estado);
+  const viene = forzado ? true : tirar() < 0.5;
+  if (!viene) return null;
+
+  yo.padreHoy = true;
+  const libres = estado.dichos.filter((d) => !yo.dichos.includes(d));
+  if (!libres.length) return null;
+
+  const dicho = libres[Math.floor(tirar() * libres.length)];
+  yo.dichos.push(dicho);
+  return dicho;
+}
+
+/* Mete el botín en la bolsa (R103): da igual de dónde venga, se toca igual. */
+function recibir(yo, botin) {
+  yo.dracmas += botin.dracmas;
+  yo.bolsa.cofres.push(...botin.cofres);
+  yo.bolsa.llaves.push(...botin.llaves);
+  yo.bolsa.objetos.push(...botin.objetos);
+}
+
+/* R88: quien compra la llave y abre la premium es el primero en entrar, y a
+   partir de ahí la sala queda abierta para todos. La llave es de un solo uso. */
+function abrirPuerta(estado, yo, sala, jugadorId) {
+  if (!sala.premium || sala.llaveDe !== jugadorId) return;
+  sala.abierta = true;
+  quitarDe(yo.llavesSala, sala.id);
+}
+
+/* Al ganar un pulso, la casa pone una caja más (R93), con su llave. */
+function premioDeLaCasa(estado, botin) {
+  if (!estado.reserva.cofres.length) return false;
+  const numero = estado.reserva.cofres.shift();
+  botin.cofres.push(numero);
+  const i = estado.reserva.llaves.indexOf(numero);
+  if (i >= 0) botin.llaves.push(estado.reserva.llaves.splice(i, 1)[0]);
+  return true;
+}
+
+function identidades(estado, caja) {
+  /* La pieza que tienes se enseña siempre, aunque su identidad ya no esté en el
+     catálogo del día (los cofres que ya se abrieron salen de él): si no, el
+     arcón perdía lo guardado en días anteriores. */
+  const cofresDelCuadro = new Map((estado.cuadro?.cofres ?? []).map((c) => [c.numero, c]));
+  const llavesDelCuadro = new Map((estado.cuadro?.llaves ?? []).map((l) => [l.numero, l]));
+  return {
+    cofres: caja.cofres.map((n) => cofresDelCuadro.get(n) ?? { numero: n }),
+    llaves: caja.llaves.map((n) => llavesDelCuadro.get(n) ?? { numero: n }),
+    objetos: (caja.objetos ?? []).map((clave) => ({ clave, nombre: NOMBRE_OBJETO[clave] ?? clave })),
+  };
+}
+
+/* Qué cofres puede abrir ahora mismo: cofre y llave del mismo número, en la
+   bolsa o en el estante (R14, R84). */
+function abribles(estado, jugadorId) {
+  const yo = estado.jugadores[jugadorId];
+  if (!yo) return [];
+  const numeros = new Set([...yo.bolsa.cofres, ...yo.estante.cofres]);
+  const llaves = new Set([...yo.bolsa.llaves, ...yo.estante.llaves]);
+  return [...numeros].filter((n) => llaves.has(n) && !yo.abiertos.includes(n));
+}
+
+function fraguable(estado, jugadorId, clase) {
+  const yo = estado.jugadores[jugadorId];
+  if (!yo) return false;
+  const campo = clase === "llave" ? "llaves" : "cofres";
+  const lista = [...yo.bolsa[campo], ...yo.estante[campo]];
+  const counts = new Map();
+  for (const n of lista) counts.set(n, (counts.get(n) ?? 0) + 1);
+  if (![...counts.values()].some((c) => c >= 2)) return false;
+  const enInv = new Set(lista);
+  const abiertos = yo.abiertos ?? [];
+  const total = estado.cuadro?.pistas?.length ?? 0;
+  for (let n = 1; n <= total; n++) {
+    if (!enInv.has(n) && !abiertos.includes(n)) return true;
+  }
+  return false;
+}
+
+function quitarDe(lista, numero) {
+  const i = lista.indexOf(numero);
+  if (i < 0) return false;
+  lista.splice(i, 1);
+  return true;
+}
+
+/* Clasificación provisional: pistas abiertas y, a igualdad, dracmas. Solo se
+   usa si la mesa se queda sin gente; la partida la gana quien valida (R61). */
+function puestos(estado) {
+  const filas = estado.orden
+    .map((id, i) => ({
+      id,
+      i,
+      pistas: estado.jugadores[id].abiertos.length,
+      dracmas: estado.jugadores[id].dracmas,
+    }))
+    .sort((a, b) => b.pistas - a.pistas || b.dracmas - a.dracmas || a.i - b.i);
+
+  let ultima = null;
+  let puesto = 0;
+  return filas.map((f, i) => {
+    const clave = `${f.pistas}|${f.dracmas}`;
+    if (clave !== ultima) {
+      puesto = i + 1;
+      ultima = clave;
+    }
+    return { jugadorId: f.id, puntos: f.pistas, puesto };
+  });
+}
+
+/* Los bots de Olimpo los mueve el motor, no la plataforma: `turno()` devuelve
+   null a propósito —cualquiera puede abrir cofres fuera de turno (R84)—, así
+   que la mesa nunca ve un turno de bot que empujar y una partida con bots se
+   quedaba parada en el reparto de faroles, con todas las puertas en gris.
+   Aquí se juegan solos en cuanto hay algo que les toca: su farol, su caseta de
+   la noche o su turno del día. */
+let jugandoBots = false;
+
+/* Mesas guardadas antes de que existieran los bots y el contador de entradas:
+   se completan al vuelo. Los bots se reconocen por el id que les pone la
+   plataforma (`bot-codigo-n`), que es la única marca que llega al motor. */
+function normalizar(estado) {
+  if (!estado) return estado;
+  if (!Array.isArray(estado.bots)) {
+    estado.bots = estado.orden.filter((id) => /^bot-/.test(id));
+  }
+  for (const id of estado.orden) {
+    const yo = estado.jugadores[id];
+    if (yo && !Number.isFinite(yo.entradas)) yo.entradas = yo.entroHoy ? SALAS_POR_DIA : 0;
+    if (yo && yo.ultimoRegaloRecogidoDia === undefined) yo.ultimoRegaloRecogidoDia = 0;
+    if (yo && yo.regaloVerde === undefined) yo.regaloVerde = null;
+    if (yo && yo.castigoRecibido === undefined) yo.castigoRecibido = null;
+    if (yo) {
+      yo.bolsa = yo.bolsa ?? { cofres: [], llaves: [], objetos: [] };
+      yo.estante = yo.estante ?? { cofres: [], llaves: [], objetos: [] };
+      if (!Array.isArray(yo.bolsa.objetos)) yo.bolsa.objetos = [];
+      if (!Array.isArray(yo.estante.objetos)) yo.estante.objetos = [];
+      if (!Array.isArray(yo.bolsa.cofres)) yo.bolsa.cofres = [];
+      if (!Array.isArray(yo.bolsa.llaves)) yo.bolsa.llaves = [];
+      if (!Array.isArray(yo.estante.cofres)) yo.estante.cofres = [];
+      if (!Array.isArray(yo.estante.llaves)) yo.estante.llaves = [];
+    }
+  }
+  if (!estado.apodos) estado.apodos = {};
+  if (!estado.apodosFijos) estado.apodosFijos = {};
+  if (!Array.isArray(estado.cronica)) estado.cronica = [];
+  if (!Array.isArray(estado.acusaciones)) estado.acusaciones = [];
+  for (const s of estado.salas ?? []) {
+    s.contenido = s.contenido ?? { cofres: [], llaves: [], dracmas: 0, objetos: [] };
+    if (!Array.isArray(s.contenido.objetos)) s.contenido.objetos = [];
+    if (!Array.isArray(s.contenido.cofres)) s.contenido.cofres = [];
+    if (!Array.isArray(s.contenido.llaves)) s.contenido.llaves = [];
+    if (s.hiloRestantes === undefined) s.hiloRestantes = s.hilo ? 3 : 0;
+  }
+  if (estado.fogataAzulDios === undefined) estado.fogataAzulDios = null;
+  if (estado.fogataRojaRevelado === undefined) estado.fogataRojaRevelado = null;
+  if (!Array.isArray(estado.fogatasRoja)) estado.fogatasRoja = estado.fogataRoja ? [estado.fogataAzulDios].filter(Boolean) : [];
+  if (!Array.isArray(estado.fogatasAzul)) estado.fogatasAzul = estado.fogataAzulDios ? [estado.fogataAzulDios] : [];
+  if (!Array.isArray(estado.fogatasVerde)) estado.fogatasVerde = estado.fogataVerde ? diosesEnMesa(estado) : [];
+  if (!estado.fogatasRojaRevelado) estado.fogatasRojaRevelado = {};
+  if (!Array.isArray(estado.fogataRojaObligados)) estado.fogataRojaObligados = [];
+  /* Quien ya encendió su insignia conserva el nombre en las mesas viejas. */
+  for (const id of estado.orden) if (estado.farol?.[id]) estado.apodosFijos[id] = true;
+  /* Si algún bot se quedó con un nombre de una partida vieja, se devuelve. */
+  for (const id of estado.bots ?? []) delete estado.apodos[id];
+  /* Las mesas viejas también reciben nombre griego al cargar. */
+  repartirApodos(estado);
+  /* Mesas viejas que llegaron al día sin farol encendido: cada uno juega con
+     la insignia de su linaje, que es la que valdría por defecto. Sin esto la
+     mesa veía la inicial del nombre en vez de las insignias. */
+  if (estado.fase !== "farol") {
+    estado.farol ??= {};
+    for (const id of estado.orden) {
+      if (!estado.farol[id] && estado.linaje?.[id]) estado.farol[id] = estado.linaje[id];
+    }
+  }
+  /* Mesas que se quedaron a media noche antes del taller: amanecen al cargar. */
+  if (MODO_TALLER && estado.fase === "escondite") {
+    estado.hechos = [];
+    amanecer(estado, []);
+  }
+  return estado;
+}
+
+/* Los nombres griegos que aún puede tomar un jugador: los que no lleva otro.
+   Solo al empezar el día, antes de gastar ninguna de las dos salas. */
+function accionesApodo(estado, jugadorId) {
+  const yo = estado.jugadores[jugadorId];
+  if (!yo || yo.entroHoy) return [];
+  /* Los bots no se esconden detrás de un nombre griego. */
+  if ((estado.bots ?? []).includes(jugadorId)) return [];
+  /* El nombre se fija al encender la insignia: ya no se cambia. */
+  if (estado.apodosFijos?.[jugadorId]) return [];
+  const usados = new Set(
+    estado.orden
+      .filter((id) => id !== jugadorId)
+      .map((id) => estado.apodos?.[id])
+      .filter(Boolean)
+  );
+  return NOMBRES_GRIEGOS.filter((n) => !usados.has(n)).map((nombre) => ({
+    tipo: "apodo",
+    libre: true,
+    nombre,
+    genero: GENERO_NOMBRE[nombre] ?? null,
+    texto: `Llamarte ${nombre}`,
+  }));
+}
+
+/* Las casetas del campamento (R41) y, para el farsante, a quién roba antes de
+   dormir (R117). Vale igual en la fase de noche de las mesas viejas que dentro
+   del turno, cuando ya has gastado tus salas del día. */
+function accionesEscondite(estado, jugadorId) {
+  const yo = estado.jugadores[jugadorId];
+  if (!yo || yo.escondite) return [];
+  const casetas = CASETAS.map((c) => ({ tipo: "esconderse", caseta: c.id, texto: c.nombre }));
+  if (!esFarsante(estado, jugadorId)) return casetas;
+  const elegidas = yo.robo ?? [];
+  /* Las ya marcadas siempre se pueden desmarcar; una tercera no se ofrece. */
+  const robar = enSuSala(estado, jugadorId)
+    .filter((id) => elegidas.includes(id) || elegidas.length < ROBO_MAXIMO)
+    .map((id) => ({ tipo: "robar", victima: id, texto: `Robar a ${nombreDe(estado, id)}` }));
+  /* R123: robar es opcional. Si no marca a nadie, esa noche entra el monstruo,
+     así que la caseta se elige siempre. */
+  return [...robar, ...casetas];
+}
+
+function pendienteDeBot(estado) {
+  const bots = estado.bots ?? [];
+  if (!bots.length || estado.final) return null;
+  /* Farol y caseta también van por el orden del día: el bot solo actúa cuando
+     le llega su puesto y la mesa espera a quien va antes que él. Si no, los
+     bots se adelantaban en el orden en que se crearon y las barras de la tira
+     se rellenaban descolocadas. */
+  if (estado.fase === "farol" || estado.fase === "escondite") {
+    const falta = (id) =>
+      estado.fase === "farol" ? !estado.farol[id] : !estado.jugadores[id]?.escondite;
+    const id = ordenDelDia(estado).find((quien) => falta(quien));
+    return id && bots.includes(id) ? id : null;
+  }
+  if (estado.fase !== "dia") return null;
+  const id = turnoDia(estado);
+  return bots.includes(id) ? id : null;
+}
+
+function moverBots(estado) {
+  const eventos = [];
+  if (jugandoBots) return eventos;
+  jugandoBots = true;
+  try {
+    for (let guardia = 0; guardia < 80; guardia++) {
+      const id = pendienteDeBot(estado);
+      if (!id) break;
+      const accion = olimpo.bot(estado, id);
+      if (!accion) break;
+      /* El retrato tiene que cambiar con cada jugada del bot o el bucle se
+         corta antes de tiempo: lleva todo lo que mueve una acción suya. */
+      const retrato = (e) =>
+        `${e.fase}:${e.hechos.length}:${e.jugadores[id]?.entradas}:${e.jugadores[id]?.saqueo ? 1 : 0}:${e.jugadores[id]?.reto ? 1 : 0}:${e.jugadores[id]?.balanza ? 1 : 0}:${e.jugadores[id]?.eco ? 1 : 0}:${e.jugadores[id]?.peso ? 1 : 0}:${e.jugadores[id]?.escondite}:${e.jugadores[id]?.abiertos?.length}:${e.jugadores[id]?.ultimoBotin ? 1 : 0}:${e.farol[id]}`;
+      const antes = retrato(estado);
+      const salida = olimpo.aplicarUno(estado, id, accion);
+      estado = salida.estado ?? estado;
+      eventos.push(...(salida.eventos ?? []));
+      /* Si el bot no ha movido nada, se corta: mejor una mesa parada que un
+         bucle de acciones que no cambian el estado. */
+      if (retrato(estado) === antes) break;
+    }
+  } finally {
+    jugandoBots = false;
+  }
+  return eventos;
+}
+
+function resolverAcusacion(estado, ac, eventos) {
+  const acusadorId = ac.acusador;
+  const victimaId = ac.victima;
+  const yo = estado.jugadores[acusadorId];
+  const victima = estado.jugadores[victimaId];
+  if (!yo || !victima) { ac.resuelta = true; return; }
+  const esTraidor = esFarsante(estado, victimaId);
+  const tiene = (p) => new Set([...(p.bolsa?.cofres ?? []), ...(p.estante?.cofres ?? []), ...(p.abiertos ?? [])].map(String));
+  const quitarArcon = (p, clase, n) => {
+    const arr = p.estante?.[clase];
+    if (!Array.isArray(arr)) return 0;
+    let quitados = 0;
+    for (let i = 0; i < n && arr.length; i++) {
+      const idx = Math.floor(tirar() * arr.length);
+      arr.splice(idx, 1);
+      quitados++;
+    }
+    return quitados;
+  };
+  const darQueNoTenga = (p, clase, n) => {
+    const set = tiene(p);
+    let dados = 0;
+    for (let i = 0; i < n; i++) {
+      const idx = (estado.reserva?.[clase] ?? []).findIndex((num) => !set.has(String(num)));
+      if (idx < 0) break;
+      const num = estado.reserva[clase].splice(idx, 1)[0];
+      p.bolsa[clase].push(num);
+      set.add(String(num));
+      dados++;
+    }
+    return dados;
+  };
+  if (esTraidor) {
+    quitarArcon(victima, "cofres", 2);
+    quitarArcon(victima, "llaves", 2);
+    darQueNoTenga(yo, "cofres", 2);
+    darQueNoTenga(yo, "llaves", 2);
+    for (const cid of ac.votantes) {
+      if (ac.votos[cid] !== "si") continue;
+      const comp = estado.jugadores[cid];
+      if (!comp) continue;
+      darQueNoTenga(comp, "cofres", 1);
+      darQueNoTenga(comp, "llaves", 1);
+    }
+    eventos.push({ tipo: "acusacion", texto: `${nombreDe(estado, acusadorId)} acusa a ${nombreDe(estado, victimaId)} de traición: acertó. ${nombreDe(estado, victimaId)} pierde 2 cofres y 2 llaves; ${nombreDe(estado, acusadorId)} gana 2 cofres y 2 llaves; los que votaron sí ganan 1 cofre y 1 llave.`, a: acusadorId, victima: victimaId, resultado: "acierto", acusacion: ac.id });
+  } else {
+    quitarArcon(yo, "cofres", 2);
+    quitarArcon(yo, "llaves", 2);
+    eventos.push({ tipo: "acusacion", texto: `${nombreDe(estado, acusadorId)} acusa a ${nombreDe(estado, victimaId)} de traición: falló. ${nombreDe(estado, acusadorId)} pierde 2 cofres y 2 llaves.`, a: acusadorId, victima: victimaId, resultado: "fallo", acusacion: ac.id });
+  }
+  ac.resuelta = true;
+}
+
+const olimpo = {
+  id: "olimpo",
+  nombre: "Olimpo de los Dioses",
+  /* Provisional: la mesa se abre con uno solo para revisar pantallas y
+     mecánicas sin bots (un bot no sabría jugar a esto). La partida de verdad
+     empieza con dos, y basta con devolver esto a 2. */
+  min: 1,
+  max: 8,
+  /* Olimpo es individual: cada uno valida su tabla por su cuenta, así que el
+     vestíbulo no ofrece todos-contra-todos ni equipos. */
+  sinPersonalizacion: true,
+  /* El tablero ya lleva su propia franja con el día y los dracmas: la
+     plataforma no pone encima el aviso de turno. */
+  sinAvisoTurno: true,
+  resumen:
+    "Cinco dioses, doce salas y dracmas por turnos. Finge tu linaje y resuelve la matriz antes que nadie.",
+
+  crear({ jugadores }) {
+    const cuadro = cuadroParaEstado(prepararCuadro());
+    /* R24: los asientos se barajan al empezar la partida; desde ahí el orden
+       rota un puesto cada amanecer. */
+    const orden = barajar(
+      jugadores.map((j) => j.id),
+      azarDe(cuadro.semilla ?? nuevaSemilla())
+    );
+    const linaje = sortearLinajes(orden, nuevaSemilla());
+
+    const estado = {
+      cuadro,
+      /* Los bots de la mesa, para que el motor los mueva él mismo (ver
+         `moverBots`): en Olimpo no hay turno de bot que la plataforma empuje. */
+      bots: jugadores.filter((j) => j.esBot).map((j) => j.id),
+      dia: 1,
+      fase: "farol",
+      linaje,
+      farol: Object.fromEntries(orden.map((id) => [id, null])),
+      cambios: Object.fromEntries(orden.map((id) => [id, null])),
+      farolDesde: Object.fromEntries(orden.map((id) => [id, null])),
+      /* Nombre griego con el que se muestra cada uno (si ha elegido). */
+      apodos: {},
+      /* Nombres ya fijados al encender la insignia. */
+      apodosFijos: {},
+      /* Quién ha entrado en cada sala hoy y qué se ha llevado. */
+      cronica: [],
+      inicio: 0,
+      hechos: [],
+      acusaciones: [],
+      orden,
+      nombres: Object.fromEntries(jugadores.map((j) => [j.id, j.nombre])),
+      salas: [],
+      reserva: { cofres: [], llaves: [] },
+      /* Lo que la noche se llevó y vuelve a la mesa al amanecer (R81). */
+      mesa: { dracmas: 0 },
+      noche: null,
+      dichos: [],
+      jugadores: Object.fromEntries(orden.map((id) => [id, jugadorNuevo()])),
+      final: null,
+    };
+
+    /* Cada humano entra con su nombre griego ya puesto. */
+    repartirApodos(estado);
+
+    /* El reparto del día 1 ya está hecho cuando la mesa abre: los faroles se
+       encienden mirando lo que hay, no antes. */
+    nuevoDia(estado);
+    /* En el taller no se empieza encendiendo faroles: la mesa abre de día y
+       cada uno lleva la insignia de su linaje. */
+    if (MODO_TALLER) {
+      estado.fase = "dia";
+      for (const id of orden) {
+        estado.farol[id] = linaje[id];
+        estado.cambios[id] = estado.dia;
+        estado.farolDesde[id] = estado.dia;
+      }
+    }
+    return estado;
+  },
+
+  /* La plataforma acepta acciones de cualquiera mientras esto devuelva null
+     (R64, R84). El turno del día viaja en `publica.turno`. */
+  turno() {
+    return null;
+  },
+
+  /* Para que jugarBots pueda mover bots con delays y persistencia. */
+  botPendiente(estado) {
+    return pendienteDeBot(estado);
+  },
+
+  /* Encender o apagar el modo taller. Las pruebas lo apagan para correr con
+     las reglas de verdad; el servidor lo deja encendido mientras se hacen las
+     salas. */
+  taller(valor) {
+    MODO_TALLER = valor !== false;
+    return MODO_TALLER;
+  },
+
+  legales(estado, jugadorId) {
+    if (estado.final) return [];
+    const yo = estado.jugadores[jugadorId];
+    if (!yo) return [];
+
+    /* La pantalla del botín es modal: mientras esté abierta, lo único que se
+       puede hacer es cerrarla (también de noche, aunque la partida siga). */
+    if (yo.ultimoBotin) return [{ tipo: "continuar", libre: true, texto: "Continuar" }];
+
+    if (estado.fase === "farol") {
+      const dioses = diosesEnMesa(estado).filter((dios) =>
+        estado.farolAjenoObligatorio ? dios !== estado.linaje?.[jugadorId] : true
+      );
+      const faroles = estado.farol[jugadorId]
+        ? []
+        : dioses.map((dios) => ({ tipo: "farol", dios, texto: `Insignia de ${dios}` }));
+      return [...faroles, ...accionesApodo(estado, jugadorId)];
+    }
+
+    /* Mesas que se quedaron en la fase de noche vieja: eligen todas a la vez. */
+    if (estado.fase === "escondite") return accionesEscondite(estado, jugadorId);
+
+    const acciones = [];
+
+    /* R84: abrir cofres no gasta turno ni espera a nadie. */
+    for (const numero of abribles(estado, jugadorId)) {
+      const cofre = estado.cuadro.cofres.find((c) => c.numero === numero);
+      acciones.push({
+        tipo: "abrir_cofre",
+        numero,
+        texto: `Abrir el cofre ${numero} (${cofre?.color ?? "sin color"})`,
+      });
+    }
+
+    /* Fragua: fundir dos piezas iguales en una que falta. */
+    if (fraguable(estado, jugadorId, "cofre")) {
+      acciones.push({ tipo: "fraguar", clase: "cofre", libre: true, texto: "Forjar cofre" });
+    }
+    if (fraguable(estado, jugadorId, "llave")) {
+      acciones.push({ tipo: "fraguar", clase: "llave", libre: true, texto: "Forjar llave" });
+    }
+
+    /* Objetos: usar uno de la bolsa. */
+    for (const clave of yo.bolsa?.objetos ?? []) {
+      acciones.push({ tipo: "usar_objeto", objeto: clave, libre: true, texto: `Usar ${NOMBRE_OBJETO[clave] ?? clave}` });
+    }
+
+    /* Acusar de traición: disponible para todos los que comparten farol, fuera
+       de turno, como los objetos. */
+    const enSalaAcusar = enSuSala(estado, jugadorId);
+    if (enSalaAcusar.length > 0) {
+      acciones.push({ tipo: "acusar_impostor", libre: true, texto: "Acusar de traición" });
+    }
+    /* Votar acusaciones pendientes en las que participa. */
+    for (const ac of estado.acusaciones ?? []) {
+      if (ac.resuelta) continue;
+      if (!ac.votantes.includes(jugadorId)) continue;
+      if (ac.votos[jugadorId] !== undefined) continue;
+      acciones.push({ tipo: "votar_acusacion", acusacion: ac.id, libre: true, texto: `Votar acusación de ${nombreDe(estado, ac.acusador)}` });
+    }
+
+    /* Fogata verde: recoger el regalo del dios. */
+    if (yo.regaloVerde) {
+      const r = yo.regaloVerde;
+      acciones.push({ tipo: "recoger_regalo", libre: true, texto: `Guardar ${r.clase} ${r.numero} en la bolsa` });
+    }
+
+    /* Sospechas: si aciertas todos, una sala más al día. */
+    if (!yo.bonusSospechas) {
+      acciones.push({ tipo: "acertar_sospechas", libre: true, texto: "Comprobar sospechas" });
+    }
+
+    if (turnoDia(estado) !== jugadorId) return acciones;
+
+    /* R33: la caseta es lo último del turno. Con las salas del día gastadas,
+       el turno no pasa hasta que elijas dónde duermes. */
+    if (yo.entroHoy) {
+      return [...acciones, ...accionesEscondite(estado, jugadorId)];
+    }
+
+    if (yo.reto) {
+      /* El pulso se juega con la mano, no con un botón: la acción va libre y
+         lleva las tres paradas. */
+      acciones.push({ tipo: "parar", libre: true, texto: "Parar el pulso" });
+      return acciones;
+    }
+
+    if (yo.saqueo) {
+      /* R92: ya está dentro. Solo falta decir qué tres escondites registra. */
+      acciones.push({ tipo: "saquear", libre: true, texto: "Registrar los escondites" });
+      return acciones;
+    }
+
+    if (yo.balanza) {
+      /* Balanza: los dos montones se ven; falta decir cuál te llevas. */
+      acciones.push({ tipo: "elegir_balanza", libre: true, texto: "Elegir montón" });
+      return acciones;
+    }
+
+    if (yo.eco) {
+      /* El eco se repite con la mano: la acción va libre y lleva los toques. */
+      acciones.push({ tipo: "eco", libre: true, texto: "Repetir el eco" });
+      return acciones;
+    }
+
+    if (yo.peso) {
+      /* La pesada, igual: las dos rondas viajan en la acción. */
+      acciones.push({ tipo: "pesar", libre: true, texto: "Pesar la ofrenda" });
+      return acciones;
+    }
+
+    /* El nombre griego, al empezar el turno y fuera de las salas. */
+    acciones.push(...accionesApodo(estado, jugadorId));
+
+    /* R116: el día se acaba al gastar tu tope de salas, que es dos con la
+       insignia de tu padre y una de farol. */
+    const sinSalas = yo.entroHoy || yo.entradas >= salasDelDia(estado, jugadorId);
+
+    for (const sala of estado.salas) {
+      if (sinSalas) break;
+      if (yo.visitadas?.includes(sala.id)) continue;
+      const suya = sala.llaveDe === jugadorId && yo.llavesSala.includes(sala.id);
+      const libre = !sala.premium || sala.abierta || suya;
+      if (!libre) continue;
+      acciones.push({
+        tipo: "entrar_sala",
+        sala: sala.id,
+        texto: sala.premium && suya ? `${sala.nombre} · con tu llave de sala` : sala.nombre,
+      });
+    }
+
+    /* R87: la compra va antes de buscar, por orden de turno, y no gasta la
+       jugada. Una llave por sala y por día. */
+    if (!sinSalas) {
+      for (const sala of estado.salas) {
+        if (yo.visitadas?.includes(sala.id)) continue;
+        if (!sala.premium || sala.llaveDe || sala.abierta) continue;
+        if (yo.dracmas < sala.coste) continue;
+        acciones.push({
+          tipo: "comprar_llave",
+          sala: sala.id,
+          texto: `Llave de sala: ${sala.nombre} · ${sala.coste} dracmas`,
+        });
+      }
+    }
+
+    if (puedeCambiarFarol(estado, jugadorId).puede) {
+      const obligado = (estado.fogataRojaObligados ?? []).includes(jugadorId);
+      for (const dios of diosesEnMesa(estado)) {
+        if (dios === estado.farol[jugadorId]) continue;
+        if (obligado && dios === estado.linaje?.[jugadorId]) continue;
+        acciones.push({ tipo: "cambiar_farol", dios, texto: `Cambiar el farol a ${dios}` });
+      }
+    }
+
+    if (yo.padreRegalo) {
+      acciones.push({ tipo: "agradecer_padre", libre: true, texto: "Gracias, padre" });
+    }
+    acciones.push({ tipo: "ahorrar", texto: "No entrar en ninguna sala" });
+    return acciones;
+  },
+
+  /* La jugada de una persona. Los bots los empuja jugarBots en la plataforma. */
+  aplicar(estado, jugadorId, accion) {
+    return olimpo.aplicarUno(estado, jugadorId, accion);
+  },
+
+  aplicarUno(estado, jugadorId, accion) {
+    const eventos = [];
+    const yo = estado.jugadores[jugadorId];
+    if (!yo || estado.final) return { estado, eventos };
+
+    const nombre = nombreDe(estado, jugadorId);
+
+    /* Cerrar la pantalla del botín vale en cualquier fase y no toca el juego. */
+    if (accion?.tipo === "continuar") {
+      yo.ultimoBotin = null;
+      yo.sala = null;
+      yo.castigoRecibido = null;
+      return { estado, eventos };
+    }
+
+    /* El nombre griego con el que te ve la mesa. Se cambia al empezar el día,
+       antes de gastar las salas, y no gasta la jugada. */
+    if (accion?.tipo === "apodo") {
+      const nuevo = String(accion.nombre ?? "");
+      if (!NOMBRES_GRIEGOS.includes(nuevo) || yo.entroHoy) return { estado, eventos };
+      if ((estado.bots ?? []).includes(jugadorId)) return { estado, eventos };
+      if (estado.apodosFijos?.[jugadorId]) return { estado, eventos };
+      const ocupado = estado.orden.some(
+        (id) => id !== jugadorId && estado.apodos?.[id] === nuevo
+      );
+      if (ocupado) return { estado, eventos };
+      const antes = nombre;
+      estado.apodos ??= {};
+      estado.apodos[jugadorId] = nuevo;
+      eventos.push({
+        tipo: "apodo",
+        texto: `${antes} se hace llamar ${nuevo} en el Olimpo.`,
+        a: jugadorId,
+      });
+      return { estado, eventos };
+    }
+
+    if (estado.fase === "farol") {
+      if (accion?.tipo !== "farol") return { estado, eventos };
+      if (estado.farol[jugadorId] || !diosesEnMesa(estado).includes(accion.dios))
+        return { estado, eventos };
+      if (estado.farolAjenoObligatorio && accion.dios === estado.linaje?.[jugadorId])
+        return { estado, eventos };
+
+      estado.farol[jugadorId] = accion.dios;
+      estado.cambios[jugadorId] = estado.dia;
+      estado.farolDesde[jugadorId] = estado.dia;
+      /* Con la insignia encendida, el nombre queda guardado para siempre. */
+      estado.apodosFijos ??= {};
+      estado.apodosFijos[jugadorId] = true;
+      eventos.push({
+        tipo: "farol",
+        texto: `${nombre} enciende la insignia de ${accion.dios}.`,
+        a: jugadorId,
+      });
+
+      if (todosFaroles(estado)) {
+        estado.fase = "dia";
+        estado.farolAjenoObligatorio = false;
+        eventos.push({ tipo: "dia", texto: "Los faroles arden: el Olimpo abre sus puertas." });
+      }
+      return { estado, eventos };
+    }
+
+    /* El escondite es simultáneo y secreto (R41, R64): no hay turno, y el
+       evento no dice dónde duerme nadie. Salvo el farsante, que elige su
+       caseta **a la vista** (R122): la suya se dice en voz alta. */
+    if (estado.fase === "escondite") {
+      /* R117: el farsante elige a quién roba antes de dormir, y puede
+         arrepentirse mientras no elija caseta. No se anuncia: el robado lo ve
+         en su bolsa al amanecer. */
+      if (accion?.tipo === "robar") {
+        if ((!esFarsante(estado, jugadorId) && !yo.roboPermitido) || yo.escondite) return { estado, eventos };
+        if (!enSuSala(estado, jugadorId).includes(accion.victima)) return { estado, eventos };
+        yo.robo ??= [];
+        const i = yo.robo.indexOf(accion.victima);
+        if (i >= 0) yo.robo.splice(i, 1);
+        else if (yo.robo.length < ROBO_MAXIMO) yo.robo.push(accion.victima);
+        return { estado, eventos };
+      }
+      if (accion?.tipo !== "esconderse" || yo.escondite) return { estado, eventos };
+      const caseta = CASETAS.find((c) => c.id === accion.caseta);
+      if (!caseta) return { estado, eventos };
+
+      yo.escondite = caseta.id;
+      const deFarol = esFarsante(estado, jugadorId);
+      eventos.push(
+        deFarol
+          ? {
+              tipo: "escondite",
+              texto: `${nombre} se acuesta en ${nombreCaseta(caseta.id)}, a la vista de todos.`,
+              a: jugadorId,
+            }
+          : { tipo: "escondite", texto: `${nombre} se retira a dormir.`, a: jugadorId }
+      );
+
+      if (estado.orden.every((id) => estado.jugadores[id].escondite)) cerrarNoche(estado, eventos);
+      return { estado, eventos };
+    }
+
+    /* R84: abrir un cofre con su llave no gasta turno y vale en cualquier
+       momento del día. Entrega la pista al cuaderno y gasta cofre y llave. */
+    if (accion?.tipo === "abrir_cofre") {
+      const numero = Number(accion.numero);
+      if (!abribles(estado, jugadorId).includes(numero)) return { estado, eventos };
+
+      const pista = estado.cuadro.pistas.find((p) => p.numero === numero);
+      if (!pista) return { estado, eventos };
+
+      for (const caja of [yo.bolsa, yo.estante]) {
+        quitarDe(caja.cofres, numero);
+        quitarDe(caja.llaves, numero);
+      }
+      yo.abiertos.push(numero);
+      yo.cuaderno.push({ numero, texto: pista.texto, origen: "cofre" });
+      eventos.push({
+        tipo: "cofre",
+        texto: `${nombre} abre el cofre ${numero} y copia su pista.`,
+        a: jugadorId,
+      });
+      return { estado, eventos };
+    }
+
+    /* Fragua: seleccionas 2 piezas iguales o 3 diferentes y las fundes en una
+       que te falta. */
+    if (accion?.tipo === "fraguar") {
+      const clase = accion.clase === "llave" ? "llave" : "cofre";
+      const campo = clase === "llave" ? "llaves" : "cofres";
+      const cajas = [yo.bolsa, yo.estante];
+      const numeros = (accion.numeros ?? []).map(Number).filter((n) => Number.isFinite(n));
+      if (numeros.length < 2) return { estado, eventos };
+      const allSame = numeros.every((n) => n === numeros[0]);
+      if (!allSame && numeros.length < 3) return { estado, eventos };
+      // check availability
+      const counts = new Map();
+      for (const caja of cajas) for (const n of caja[campo]) counts.set(n, (counts.get(n) ?? 0) + 1);
+      const needed = new Map();
+      for (const n of numeros) needed.set(n, (needed.get(n) ?? 0) + 1);
+      for (const [n, c] of needed) {
+        if ((counts.get(n) ?? 0) < c) return { estado, eventos };
+      }
+      // compute target before removing (based on inventory after removal)
+      const remainingNums = [];
+      for (const caja of cajas) for (const n of caja[campo]) remainingNums.push(n);
+      for (const n of numeros) {
+        const i = remainingNums.indexOf(n);
+        if (i >= 0) remainingNums.splice(i, 1);
+      }
+      const enInvRem = new Set(remainingNums);
+      const otherCampo = campo === "cofres" ? "llaves" : "cofres";
+      const otherNums = [];
+      for (const caja of cajas) for (const n of caja[otherCampo]) otherNums.push(n);
+      const abiertos = yo.abiertos ?? [];
+      const total = estado.cuadro?.pistas?.length ?? 0;
+      let target = null;
+      for (let n = 1; n <= total; n++) {
+        if (!enInvRem.has(n) && !otherNums.includes(n) && !abiertos.includes(n)) { target = n; break; }
+      }
+      if (target === null) return { estado, eventos };
+      // remove
+      for (const [n, c] of needed) {
+        let rem = c;
+        for (const caja of cajas) {
+          while (rem > 0 && quitarDe(caja[campo], n)) rem--;
+        }
+      }
+      yo.estante[campo].push(target);
+      eventos.push({
+        tipo: "fragua",
+        texto: `${nombre} forja un ${clase} nuevo.`,
+        a: jugadorId,
+      });
+      return { estado, eventos };
+    }
+
+    /* Usar un objeto: se consume de la bolsa y aplica su efecto. */
+    if (accion?.tipo === "acertar_sospechas") {
+      const sos = accion.sospechas ?? {};
+      const otros = estado.orden.filter((id) => id !== jugadorId);
+      const todos = otros.length > 0 && otros.every((id) => sos[id] === estado.linaje?.[id]);
+      if (todos) yo.bonusSospechas = true;
+      return { estado, eventos };
+    }
+    if (accion?.tipo === "recoger_regalo") {
+      const r = yo.regaloVerde;
+      if (!r) return { estado, eventos };
+      const clave = r.clase === "cofre" ? "cofres" : "llaves";
+      yo.bolsa[clave].push(r.numero);
+      yo.regaloVerde = null;
+      yo.ultimoRegaloRecogidoDia = estado.dia;
+      eventos.push({ tipo: "regalo", texto: `${nombre} recoge un ${r.clase} ${r.numero} del altar.` });
+      return { estado, eventos };
+    }
+    if (accion?.tipo === "acusar_impostor") {
+      const victimaId = accion.victima;
+      if (!enSuSala(estado, jugadorId).includes(victimaId)) return { estado, eventos };
+      yo.acusacion = victimaId;
+      const companeros = enSuSala(estado, jugadorId).filter((id) => id !== victimaId && id !== jugadorId);
+      const ac = {
+        id: `ac-${estado.dia}-${Math.floor(Math.random() * 1e9)}`,
+        acusador: jugadorId,
+        victima: victimaId,
+        sala: yo.sala,
+        votos: {},
+        votantes: companeros,
+        resuelta: false,
+      };
+      estado.acusaciones.push(ac);
+      eventos.push({ tipo: "acusacion_pendiente", texto: `${nombre} acusa a ${nombreDe(estado, victimaId)} de traición.`, a: jugadorId, victima: victimaId, acusacion: ac.id });
+      /* Si no hay votantes, se resuelve al instante. */
+      if (companeros.length === 0) resolverAcusacion(estado, ac, eventos);
+      return { estado, eventos };
+    }
+    if (accion?.tipo === "votar_acusacion") {
+      const acId = accion.acusacion;
+      const ac = (estado.acusaciones ?? []).find((a) => a.id === acId && !a.resuelta);
+      if (!ac) return { estado, eventos };
+      if (!ac.votantes.includes(jugadorId)) return { estado, eventos };
+      if (ac.votos[jugadorId] !== undefined) return { estado, eventos };
+      ac.votos[jugadorId] = accion.voto === "si" ? "si" : "no";
+      const todos = ac.votantes.every((id) => ac.votos[id] !== undefined);
+      if (todos) resolverAcusacion(estado, ac, eventos);
+      return { estado, eventos };
+    }
+    if (accion?.tipo === "usar_objeto") {
+      const objeto = String(accion.objeto ?? "");
+      const cajas = [yo.bolsa, yo.estante];
+      let removed = false;
+      for (const caja of cajas) {
+        const i = (caja.objetos ?? []).indexOf(objeto);
+        if (i >= 0) { caja.objetos.splice(i, 1); removed = true; break; }
+      }
+      if (!removed) return { estado, eventos };
+
+      if (objeto === "antorcha") {
+        yo.bonusSalas = (yo.bonusSalas ?? 0) + 1;
+        eventos.push({ tipo: "objeto", texto: `${nombre} enciende la Antorcha de Hestia.`, a: jugadorId });
+      } else if (objeto === "manos") {
+        yo.roboPermitido = true;
+        eventos.push({ tipo: "objeto", texto: `${nombre} se calza las Manos de ladrón.`, a: jugadorId });
+      } else if (objeto === "hilo") {
+        const salaId = accion.sala;
+        const sala = estado.salas?.find((s) => s.id === salaId);
+        if (sala) { sala.hilo = true; sala.hiloDe = jugadorId; sala.hiloRestantes = 3; }
+        eventos.push({ tipo: "objeto", texto: `${nombre} deja el Hilo de Ariadna en la ${sala?.nombre ?? "sala"}.`, a: jugadorId });
+      } else if (objeto === "enmascarar") {
+        const caseta = accion.caseta;
+        if (caseta) yo.casetaFalsa = caseta;
+        eventos.push({ tipo: "objeto", texto: `${nombre} se cubre con el Velo de Nix.`, a: jugadorId });
+      } else if (objeto === "cristal") {
+        eventos.push({ tipo: "objeto", texto: `${nombre} mira a través del Cristal Revelador.`, a: jugadorId });
+      }
+      return { estado, eventos };
+    }
+
+    if (!MODO_TALLER && turnoDia(estado) !== jugadorId) return { estado, eventos };
+
+    /* R33: la caseta cierra el turno. Se elige cuando ya has gastado tus salas
+       del día y, hasta que la elijas, el turno no pasa a nadie. El farsante
+       marca antes a quién roba (R117). */
+    if (estado.fase === "dia" && yo.entroHoy) {
+      if (accion?.tipo === "robar") {
+        if ((!esFarsante(estado, jugadorId) && !yo.roboPermitido) || yo.escondite) return { estado, eventos };
+        if (!enSuSala(estado, jugadorId).includes(accion.victima)) return { estado, eventos };
+        yo.robo ??= [];
+        const i = yo.robo.indexOf(accion.victima);
+        if (i >= 0) yo.robo.splice(i, 1);
+        else if (yo.robo.length < ROBO_MAXIMO) yo.robo.push(accion.victima);
+        return { estado, eventos };
+      }
+      if (accion?.tipo === "votar_expulsion") {
+        yo.votoExpulsion = accion.victima;
+        return { estado, eventos };
+      }
+
+      if (accion?.tipo === "esconderse") {
+        const obligado = (estado.fogataRojaObligados ?? []).includes(jugadorId);
+        const alienDisponible = diosesEnMesa(estado).some((d) => d !== (estado.linaje?.[jugadorId]));
+        if (obligado && alienDisponible && !yo.cambioInsigniaPendiente) {
+          return { estado, eventos };
+        }
+        if (yo.escondite) return { estado, eventos };
+        const caseta = CASETAS.find((c) => c.id === accion.caseta);
+        if (!caseta) return { estado, eventos };
+        yo.escondite = caseta.id;
+        const deFarol = esFarsante(estado, jugadorId);
+        eventos.push(
+          deFarol
+            ? {
+                tipo: "escondite",
+                texto: `${nombre} se acuesta en ${nombreCaseta(caseta.id)}, a la vista de todos.`,
+                a: jugadorId,
+              }
+            : { tipo: "escondite", texto: `${nombre} se retira a dormir.`, a: jugadorId }
+        );
+        pasar(estado, jugadorId, eventos);
+        return { estado, eventos };
+      }
+    }
+
+    if (accion?.tipo === "cambiar_farol") {
+      if (!diosesEnMesa(estado).includes(accion.dios)) return { estado, eventos };
+      if (!puedeCambiarFarol(estado, jugadorId).puede) return { estado, eventos };
+      if (estado.farol[jugadorId] === accion.dios) return { estado, eventos };
+      const obligado = (estado.fogataRojaObligados ?? []).includes(jugadorId);
+      if (obligado && accion.dios === estado.linaje?.[jugadorId]) return { estado, eventos };
+
+      if (obligado) {
+        yo.cambioInsigniaPendiente = accion.dios;
+        eventos.push({
+          tipo: "farol",
+          texto: `${nombre} se compromete a llevar la insignia de ${accion.dios} mañana.`,
+          a: jugadorId,
+        });
+        return { estado, eventos };
+      }
+      estado.farol[jugadorId] = accion.dios;
+      estado.cambios[jugadorId] = estado.dia;
+      estado.farolDesde[jugadorId] = estado.dia;
+      eventos.push({
+        tipo: "farol",
+        texto: `${nombre} cambia su insignia por la de ${accion.dios}.`,
+        a: jugadorId,
+      });
+      /* R116: si con el cambio te quedas de farol y ya habías abierto una sala,
+         tu día de salas acaba aquí: el tope baja a una. El turno sigue siendo
+         tuyo hasta que elijas caseta. */
+      if (yo.entradas >= salasDelDia(estado, jugadorId)) {
+        yo.entroHoy = true;
+        yo.sala = null;
+      }
+      return { estado, eventos };
+    }
+
+    /* R87: se compra la llave de sala esa mañana; es de una sala, de un uso y
+       de un dueño. No gasta la jugada. */
+    if (accion?.tipo === "comprar_llave") {
+      const sala = estado.salas.find((s) => s.id === accion.sala);
+      if (!sala || !sala.premium || sala.llaveDe || sala.abierta) return { estado, eventos };
+      if (yo.entroHoy || yo.dracmas < sala.coste) return { estado, eventos };
+
+      yo.dracmas -= sala.coste;
+      yo.llavesSala.push(sala.id);
+      sala.llaveDe = jugadorId;
+      eventos.push({
+        tipo: "compra",
+        texto: `${nombre} compra la llave de la ${sala.nombre} por ${sala.coste} dracmas.`,
+        a: jugadorId,
+      });
+      return { estado, eventos };
+    }
+
+    if (yo.reto && accion?.tipo !== "parar") return { estado, eventos };
+    if (yo.saqueo && accion?.tipo !== "saquear") return { estado, eventos };
+    if (yo.balanza && accion?.tipo !== "elegir_balanza") return { estado, eventos };
+    if (yo.eco && accion?.tipo !== "eco") return { estado, eventos };
+    if (yo.peso && accion?.tipo !== "pesar") return { estado, eventos };
+
+    /* El pulso se resuelve con las tres paradas que manda el jugador. */
+    let entrando = null;
+    if (accion?.tipo === "entrar_sala") {
+      const sala = estado.salas.find((s) => s.id === accion.sala);
+      if (!sala || yo.entroHoy) return { estado, eventos };
+      /* R116: de farol no hay segunda sala, aunque te quede el turno. */
+      if (yo.entradas >= salasDelDia(estado, jugadorId)) return { estado, eventos };
+      if (yo.visitadas?.includes(sala.id)) return { estado, eventos };
+      /* Se limpia más abajo, tras resolver la sala. */
+      yo._eraPadre = !!yo.padreVisitaPendiente;
+
+      const suya = sala.llaveDe === jugadorId && yo.llavesSala.includes(sala.id);
+      if (sala.premium && !sala.abierta && !suya) return { estado, eventos };
+
+      /* Al entrar en otra sala se cierra la pantalla del botín anterior. */
+      yo.ultimoBotin = null;
+
+      abrirPuerta(estado, yo, sala, jugadorId);
+      yo.visitadas ??= [];
+      yo.visitadas.push(sala.id);
+
+      /* El regalo verde se concede al amanecer en la casa, no al entrar en una sala de pruebas. */
+
+      /* La crónica del día: quién entra en qué sala y, cuando se resuelve la
+         prueba, qué se lleva. La mesa la ve entera en el Olimpo. */
+      estado.cronica ??= [];
+      const visita = {
+        dia: estado.dia,
+        sala: sala.id,
+        salaNombre: sala.nombre,
+        jugadorId,
+        nombre: nombreDe(estado, jugadorId),
+        insignia: estado.farol?.[jugadorId] ?? estado.linaje?.[jugadorId] ?? null,
+        tipo: "entrada",
+        botin: null,
+        gana: null,
+      };
+      estado.cronica.push(visita);
+
+      /* R95: el padre es lo que pasa **de más**, no lo que sustituye: si se
+         aparece le escuchas y además juegas la sala como cualquier otra. Antes
+         la visita se comía la prueba y la entrada, y quien había elegido dos
+         salas solo jugaba una. La visita sigue viva, pero todavía no se cuenta
+         en la crónica: la Sala del Dios no está definida y no puede asomar. */
+      visitaPadre(estado, jugadorId, sala);
+
+      if (sala.tipo === "pulso") {
+        /* Primero el reto: se abre la barra y el botín espera (R93). La sala ya
+           está abierta desde este momento, aunque el pulso se falle. */
+        yo.reto = { sala: sala.id, franjas: sala.franjas };
+        yo.sala = sala.id;
+        eventos.push({
+          tipo: "pulso",
+          texto: `${nombre} entra en la ${sala.nombre} y planta cara al pulso.`,
+          a: jugadorId,
+        });
+        return { estado, eventos };
+      }
+
+      if (sala.tipo === "balanza") {
+        yo.balanza = { sala: sala.id };
+        yo.sala = sala.id;
+        eventos.push({
+          tipo: "balanza",
+          texto: `${nombre} entra en la ${sala.nombre} y sopesa los dos montones.`,
+          a: jugadorId,
+        });
+        return { estado, eventos };
+      }
+
+      if (sala.tipo === "eco") {
+        /* El orden de los discos se echa al amanecer: aquí solo se abre. */
+        yo.eco = { sala: sala.id, secuencia: [...(sala.secuencia ?? [])] };
+        yo.sala = sala.id;
+        eventos.push({
+          tipo: "eco",
+          texto: `${nombre} entra en la ${sala.nombre} y escucha el eco de los discos.`,
+          a: jugadorId,
+        });
+        return { estado, eventos };
+      }
+
+      if (sala.tipo === "peso") {
+        yo.peso = {
+          sala: sala.id,
+          rondas: (sala.rondas ?? []).map((r) => ({ ...r, piezas: [...r.piezas] })),
+        };
+        yo.sala = sala.id;
+        eventos.push({
+          tipo: "peso",
+          texto: `${nombre} entra en la ${sala.nombre} y se pone a la Pesada de Zeus.`,
+          a: jugadorId,
+        });
+        return { estado, eventos };
+      }
+
+      /* R92: en la búsqueda se entra y se miran los cinco escondites antes de
+         tocar nada. El turno no pasa hasta elegir los tres. */
+      yo.saqueo = { sala: sala.id };
+      yo.sala = sala.id;
+      eventos.push({
+        tipo: "saqueo",
+        texto: `${nombre} entra en la ${sala.nombre} y cuenta los escondites.`,
+        a: jugadorId,
+      });
+      return { estado, eventos };
+    } else if (accion?.tipo === "saquear" && yo.saqueo) {
+      const sala = estado.salas.find((s) => s.id === yo.saqueo.sala);
+      if (!sala) {
+        yo.saqueo = null;
+        return { estado, eventos };
+      }
+      entrando = { sala, elecciones: accion.elecciones };
+    } else if (accion?.tipo === "elegir_balanza" && yo.balanza) {
+      const sala = estado.salas.find((s) => s.id === yo.balanza.sala);
+      if (!sala) {
+        yo.balanza = null;
+        return { estado, eventos };
+      }
+      entrando = { sala, monton: accion.monton };
+    } else if (accion?.tipo === "parar" && yo.reto) {
+      const sala = estado.salas.find((s) => s.id === yo.reto.sala);
+      if (!sala) {
+        yo.reto = null;
+        return { estado, eventos };
+      }
+      entrando = { sala, paradas: accion.paradas };
+    } else if (accion?.tipo === "eco" && yo.eco) {
+      const sala = estado.salas.find((s) => s.id === yo.eco.sala);
+      if (!sala) {
+        yo.eco = null;
+        return { estado, eventos };
+      }
+      entrando = { sala, toques: accion.toques };
+    } else if (accion?.tipo === "pesar" && yo.peso) {
+      const sala = estado.salas.find((s) => s.id === yo.peso.sala);
+      if (!sala) {
+        yo.peso = null;
+        return { estado, eventos };
+      }
+      entrando = { sala, rondas: accion.rondas };
+    } else if (accion?.tipo === "agradecer_padre") {
+      const regalo = yo.padreRegalo;
+      if (regalo) {
+        yo.cuaderno ??= [];
+        for (const a of regalo.augurios) yo.cuaderno.push(a);
+        yo.padreRegalo = null;
+        yo.ultimoBotin = null;
+        eventos.push({ tipo: "padre", texto: `${nombre} da las gracias a su padre.`, a: jugadorId });
+      }
+      return { estado, eventos };
+    } else if (accion?.tipo === "ahorrar") {
+      yo.entroHoy = true;
+      yo.sala = null;
+      eventos.push({
+        tipo: "ahorro",
+        texto: `${nombre} se queda fuera de las salas y guarda sus dracmas.`,
+        a: jugadorId,
+      });
+      return { estado, eventos };
+    } else {
+      return { estado, eventos };
+    }
+
+    const { sala, paradas } = entrando;
+    const resultado = entrarEnSala(sala, {
+      paradas,
+      elecciones: entrando.elecciones,
+      monton: entrando.monton,
+      toques: entrando.toques,
+      rondas: entrando.rondas,
+    });
+    if (!resultado) return { estado, eventos };
+
+    const botin = { ...botinVacio(), ...resultado.botin };
+    const premio = resultado.tipo === "pulso" && resultado.gana && premioDeLaCasa(estado, botin);
+
+    /* La crónica cierra la visita con lo que se ha llevado. */
+    const ultimaVisita = [...(estado.cronica ?? [])]
+      .reverse()
+      .find((c) => c.jugadorId === jugadorId && c.sala === sala.id && c.botin === null);
+    if (ultimaVisita) {
+      ultimaVisita.tipo = resultado.tipo;
+      ultimaVisita.gana = resultado.gana ?? null;
+      ultimaVisita.botin = {
+        cofres: [...botin.cofres],
+        llaves: [...botin.llaves],
+        dracmas: botin.dracmas,
+        objetos: [...botin.objetos],
+      };
+    }
+
+    /* El Hilo de Ariadna bloquea hasta 3 entradas ajenas; el que lo echó
+       siempre cobra. Se calcula antes de tocar la sala, para que una entrada
+       bloqueada no borre lo que hay en los altares. */
+    const hiloBloquea = sala.hilo && sala.hiloDe !== jugadorId;
+
+    /* La sala se queda con lo que no se ha llevado: el siguiente lo encuentra
+       (R88). Y una premium abierta por su dueño queda abierta para todos. */
+    if (hiloBloquea || yo._eraPadre || (esFarsante(estado, jugadorId) && yo.entradas >= 1)) {
+      /* El botín se queda en la sala. */
+      sala.contenido = {
+        cofres: [...(resultado.resto?.cofres ?? []), ...botin.cofres],
+        llaves: [...(resultado.resto?.llaves ?? []), ...botin.llaves],
+        dracmas: (resultado.resto?.dracmas ?? 0) + botin.dracmas,
+        objetos: [...(resultado.resto?.objetos ?? []), ...botin.objetos],
+      };
+    } else {
+      sala.contenido = resultado.resto;
+    }
+    if (resultado.huecos) sala.huecos = resultado.huecos;
+    /* En la balanza queda un solo montón: el que no se llevó nadie. */
+    if (resultado.tipo === "balanza") {
+      sala.montones = [resultado.resto, { cofres: [], llaves: [], dracmas: 0, objetos: [] }];
+    }
+    yo.padreVisitaPendiente = false;
+    abrirPuerta(estado, yo, sala, jugadorId);
+
+    if (!hiloBloquea && !yo._eraPadre) recibir(yo, botin);
+    if (hiloBloquea) {
+      sala.hiloRestantes = Math.max(0, (sala.hiloRestantes ?? 3) - 1);
+      if (sala.hiloRestantes <= 0) {
+        sala.hilo = false;
+        sala.hiloDe = null;
+        sala.hiloRestantes = 0;
+      }
+    }
+    if (yo._eraPadre) {
+      const pistas = estado.cuadro?.pistas ?? [];
+      const abiertos = new Set((yo.cuaderno ?? []).map((c) => c.numero));
+      const elegidas = [];
+      for (const p of pistas) {
+        if (elegidas.length >= 2) break;
+        if (abiertos.has(p.numero)) continue;
+        elegidas.push({ numero: p.numero, texto: p.texto, origen: estado.linaje?.[jugadorId] ?? "tu padre" });
+        abiertos.add(p.numero);
+      }
+      yo.padreRegalo = { sala: sala.id, augurios: elegidas };
+      eventos.push({ tipo: "padre", texto: `El padre de ${nombre} aparece en la ${sala.nombre} y le entrega un augurio.`, a: jugadorId });
+    }
+    /* Lo que te llevas, para enseñarlo al cerrar la prueba (cualquier sala). */
+    yo.ultimoBotin = {
+      sala: sala.id,
+      nombre: sala.nombre,
+      tipo: resultado.tipo,
+      sinRecompensa: false,
+      padre: !!yo._eraPadre,
+      augurios: yo._eraPadre ? (yo.padreRegalo?.augurios ?? []) : null,
+      /* El pulso se juega a tres paradas: la recompensa dice cuántas cayeron
+         dentro de la franja (R93, R94). */
+      verdes: resultado.verdes ?? null,
+      gana: resultado.gana ?? null,
+      meta: resultado.meta ?? null,
+      cofres: [...botin.cofres],
+      llaves: [...botin.llaves],
+      dracmas: botin.dracmas,
+      claves: [...botin.objetos],
+      objetos: botin.objetos.map((clave) => NOMBRE_OBJETO[clave] ?? clave),
+      /* Cada bolsa abierta con lo que llevaba dentro, en el orden en que se
+         abrió: la pantalla de la recompensa las destapa una a una. */
+      abiertos: (resultado.abiertos ?? []).map((a) => ({
+        hueco: a.hueco ?? null,
+        monton: a.monton ?? null,
+        cofres: [...a.cofres],
+        llaves: [...a.llaves],
+        dracmas: a.dracmas,
+        claves: [...a.objetos],
+      })),
+    };
+    delete yo._eraPadre;
+    yo.reto = null;
+    yo.saqueo = null;
+    yo.balanza = null;
+    yo.eco = null;
+    yo.peso = null;
+    /* R29: dos salas por día. Gastarlas no cierra el turno: lo cierra la
+       caseta, que se elige justo después. */
+    yo.entradas += 1;
+    yo.entroHoy = yo.entradas >= salasDelDia(estado, jugadorId);
+    /* El jugador sale de la sala al recibir el botín; la sala queda libre para
+       la segunda entrada del día. */
+    yo.sala = null;
+
+    if (resultado.tipo === "busqueda") {
+      eventos.push({ tipo: "botin", texto: `${nombre} registra la ${sala.nombre}.`, a: jugadorId });
+    } else if (resultado.tipo === "pulso") {
+      eventos.push({
+        tipo: "pulso",
+        texto: resultado.gana
+          ? `${nombre} para el pulso de la ${sala.nombre} en la franja${premio ? " y la casa le pone una caja más" : ""}.`
+          : `${nombre} falla el pulso de la ${sala.nombre} y se lleva la mitad de lo que había.`,
+        a: jugadorId,
+      });
+    } else {
+      eventos.push({ tipo: "botin", texto: `${nombre} entra en la ${sala.nombre}.`, a: jugadorId });
+    }
+
+    /* Taller: ahí no hay noche, así que cerrar las salas cierra el día y
+       amanece al instante. */
+    if (MODO_TALLER && yo.entroHoy) pasar(estado, jugadorId, eventos);
+    return { estado, eventos };
+  },
+
+  quitar(estado, jugadorId) {
+    const i = estado.orden.indexOf(jugadorId);
+    if (i < 0) return estado;
+
+    estado.orden.splice(i, 1);
+    delete estado.jugadores[jugadorId];
+    delete estado.nombres[jugadorId];
+    delete estado.linaje[jugadorId];
+    delete estado.farol[jugadorId];
+    delete estado.cambios[jugadorId];
+    delete estado.farolDesde[jugadorId];
+    estado.hechos = estado.hechos.filter((id) => id !== jugadorId);
+
+    /* Las llaves de sala que tenía vuelven a la recepción. */
+    for (const sala of estado.salas) {
+      if (sala.llaveDe === jugadorId) sala.llaveDe = null;
+    }
+
+    if (!estado.orden.length) {
+      estado.final = { puestos: [] };
+      return estado;
+    }
+
+    estado.inicio %= estado.orden.length;
+    if (estado.orden.length === 1) {
+      estado.final = { puestos: puestos(estado) };
+      return estado;
+    }
+    if (estado.fase === "farol" && todosFaroles(estado)) estado.fase = "dia";
+    if (estado.fase === "dia" && !turnoDia(estado)) {
+      if (estado.orden.every((id) => estado.jugadores[id]?.escondite)) cerrarNoche(estado, []);
+      else cerrarDia(estado, []);
+    }
+    /* Si se va el último que faltaba por elegir caseta, la noche sigue su
+       curso con los que quedan (R108: el monstruo pasa igual). */
+    if (estado.fase === "escondite" && estado.orden.every((id) => estado.jugadores[id]?.escondite)) {
+      cerrarNoche(estado, []);
+    }
+    return estado;
+  },
+
+  terminada(estado) {
+    return estado.final ?? null;
+  },
+
+  publica(estado) {
+    /* Es lo primero que la plataforma llama al revivir una mesa: aquí se
+       completan las mesas viejas y se empuja a los bots, para que una partida
+       cargada a medias no se quede esperando un turno que no existe. */
+    normalizar(estado);
+    /* R122: del farsante sí se sabe dónde duerme —eligió su caseta a la vista—.
+       De los demás, solo que ya han elegido, sin decir cuál (R41). */
+    const casetaPublica = (id) => {
+      const yo = estado.jugadores[id];
+      const caseta = yo?.casetaFalsa ?? yo?.escondite ?? null;
+      const farol = estado.farol?.[id] ?? null;
+      return caseta && farol && farol !== estado.linaje?.[id] ? caseta : null;
+    };
+    return {
+      dia: estado.dia,
+      fase: estado.fase,
+      /* El turno interno del día; la plataforma ve null para dejar actuar a
+         cualquiera (abrir cofres no gasta turno). */
+      turno: turnoDia(estado),
+      /* El orden de hoy, ya rotado: el primero de ayer va último hoy (R24). */
+      ordenHoy: ordenDelDia(estado),
+      /* R31: de una sala solo se ve el nombre, su precio y si ya está abierta. */
+      salas: estado.salas.map(vistaPublica),
+      /* El campamento es público; quién duerme en cada caseta, no (R41). La
+         visita del monstruo sí: fue pública en la pantalla (R110). */
+      campamento: planoCampamento(),
+      noche: estado.noche ?? null,
+      fogataRoja: !!estado.fogataRoja,
+      fogataRojaRevelado: estado.fogataRojaRevelado ?? null,
+      fogataAzul: !!estado.fogataAzul,
+      fogataAzulDios: estado.fogataAzulDios ?? null,
+      fogataVerde: !!estado.fogataVerde,
+      fogatasRoja: estado.fogatasRoja ?? [],
+      fogatasAzul: estado.fogatasAzul ?? [],
+      fogatasVerde: estado.fogatasVerde ?? [],
+      fogatasRojaRevelado: estado.fogatasRojaRevelado ?? {},
+      fogataRojaObligados: estado.fogataRojaObligados ?? [],
+      jugadores: estado.orden.map((id) => ({
+        id,
+        nombre: nombreDe(estado, id),
+        dracmas: estado.jugadores[id].dracmas,
+        cofres: estado.jugadores[id].abiertos.length,
+        sala: estado.jugadores[id].sala,
+        insignia: estado.farol?.[id] ?? null,
+        /* Si ya ha gastado su turno hoy: la sala lo enseña en claro o atenuado. */
+        hecho: estado.hechos.includes(id),
+        /* Si ya ha elegido caseta esta noche (sin decir cuál) y, si va de
+           farol, en cuál: esa se dice en voz alta (R122). */
+        enNoche: !!estado.jugadores[id].escondite,
+        caseta: casetaPublica(id),
+      })),
+      secciones: SECCIONES,
+      semilla: estado.cuadro?.semilla ?? null,
+      pistasTotales: estado.cuadro?.pistas?.length ?? 0,
+      cofres: estado.cuadro?.cofres ?? [],
+      /* La crónica, por días: quién ha entrado en cada sala y qué se llevó. */
+      cronica: (estado.cronica ?? []).slice(-400),
+      nombresGriegos: NOMBRES_GRIEGOS,
+      /* Las casas con hijos en la mesa: las únicas insignias que se ofrecen. */
+      casas: diosesEnMesa(estado),
+      _datosPrueba: true,
+    };
+  },
+
+  vista(estado, jugadorId) {
+    const yo = estado.jugadores[jugadorId];
+    if (!yo) return {};
+
+    const linaje = estado.linaje?.[jugadorId] ?? null;
+    const insignia = estado.farol?.[jugadorId] ?? null;
+    const reto = yo.reto
+      ? {
+          sala: yo.reto.sala,
+          nombre: nombreSala(estado, yo.reto.sala),
+          franjas: yo.reto.franjas,
+        }
+      : null;
+
+    /* R92: los cinco escondites de la sala en la que acabas de entrar, cerrados.
+       Se busca a ciegas: solo se manda cuántos hay. Lo que no se registra se
+       queda dentro, también a ciegas, para el siguiente. */
+    /* Balanza: los dos montones se ven antes de elegir. */
+    const salaBalanza = yo.balanza ? estado.salas.find((s) => s.id === yo.balanza.sala) : null;
+    const balanza = yo.balanza
+      ? {
+          sala: yo.balanza.sala,
+          nombre: salaBalanza?.nombre ?? "la sala",
+          montones: (salaBalanza?.montones ?? []).map((m) => ({
+            cofres: [...m.cofres],
+            llaves: [...m.llaves],
+            dracmas: m.dracmas,
+            objetos: m.objetos.map((clave) => NOMBRE_OBJETO[clave] ?? clave),
+          })),
+        }
+      : null;
+
+    /* Eco: el orden de los discos de esta sala, ya echado. */
+    const eco = yo.eco
+      ? {
+          sala: yo.eco.sala,
+          nombre: nombreSala(estado, yo.eco.sala),
+          secuencia: [...(yo.eco.secuencia ?? [])],
+        }
+      : null;
+
+    /* La Pesada de Zeus: las dos rondas con su cifra, su tiempo y sus piezas. */
+    const peso = yo.peso
+      ? {
+          sala: yo.peso.sala,
+          nombre: nombreSala(estado, yo.peso.sala),
+          rondas: (yo.peso.rondas ?? []).map((r) => ({ meta: r.meta, tiempo: r.tiempo, piezas: [...r.piezas] })),
+        }
+      : null;
+
+    const salaSaqueo = yo.saqueo ? estado.salas.find((s) => s.id === yo.saqueo.sala) : null;
+    const saqueo = yo.saqueo
+      ? {
+          sala: yo.saqueo.sala,
+          nombre: salaSaqueo?.nombre ?? "la sala",
+          huecos: (salaSaqueo?.huecos ?? []).length,
+          elige: ELECCIONES,
+        }
+      : null;
+
+    return {
+      dracmas: yo.dracmas,
+      fase: estado.fase,
+      teToca: estado.fase === "escondite" ? !yo.escondite : turnoDia(estado) === jugadorId,
+      linaje,
+      insignia,
+      apodo: estado.apodos?.[jugadorId] ?? null,
+      insigniaFalsa: !!insignia && insignia !== linaje,
+      dios: yo.castigoRecibido ? { tipo: "castigo", img: "sala-dios-castigo" } : null,
+      farolDesde: estado.farolDesde?.[jugadorId] ?? null,
+      hermanos: hermanosDe(estado.linaje ?? {}, jugadorId).map((id) => ({
+        id,
+        nombre: nombreDe(estado, id),
+      })),
+      /* Lo tuyo: la bolsa es lo robable, el estante es seguro (R83). */
+      bolsa: identidades(estado, yo.bolsa),
+      estante: identidades(estado, yo.estante),
+      abrir: abribles(estado, jugadorId),
+      pistas: yo.cuaderno,
+      dichos: yo.dichos,
+      llavesSala: yo.llavesSala.map((id) => ({ id, nombre: nombreSala(estado, id) })),
+      reto,
+      saqueo,
+      balanza,
+      eco,
+      peso,
+      ultimoBotin: yo.ultimoBotin ?? null,
+      fogataRoja: (estado.fogatasRoja ?? []).includes(estado.farol?.[jugadorId] ?? estado.linaje?.[jugadorId]),
+      fogataRojaRevelado: estado.fogataRojaRevelado ?? null,
+      fogataRojaObligado: (estado.fogataRojaObligados ?? []).includes(jugadorId),
+      cambioInsigniaPendiente: yo.cambioInsigniaPendiente ?? null,
+      fogataAzul: (estado.fogatasAzul ?? []).includes(estado.farol?.[jugadorId] ?? estado.linaje?.[jugadorId]),
+      fogataAzulCaseta: estado.fogataAzulCaseta ?? null,
+      fogataAzulDios: estado.fogataAzulDios ?? null,
+      fogataVerde: (estado.fogatasVerde ?? []).includes(estado.farol?.[jugadorId] ?? estado.linaje?.[jugadorId]),
+      fogatasRoja: estado.fogatasRoja ?? [],
+      fogatasAzul: estado.fogatasAzul ?? [],
+      fogatasVerde: estado.fogatasVerde ?? [],
+      fogatasRojaRevelado: estado.fogatasRojaRevelado ?? {},
+      fogataRojaObligados: estado.fogataRojaObligados ?? [],
+      regaloVerde: yo.regaloVerde ?? null,
+      farolAjenoObligatorio: !!estado.farolAjenoObligatorio,
+      bonusSospechas: !!yo.bonusSospechas,
+      /* Depuración de mesa: lo que el reparto ha dejado en cada sala —tipo y
+         piezas—, para mirar la organización del día desde el tablero. No viaja
+         en `publica` (R31); se quita cuando el diseñador deje de mirarla. */
+      reparto: estado.salas.map((s) => ({
+        sala: s.id,
+        tipo: s.tipo,
+        cuerpos: [...(s.cuerpos ?? [s.tipo])],
+        cofres: [...s.contenido.cofres],
+        llaves: [...s.contenido.llaves],
+        dracmas: s.contenido.dracmas,
+        objetos: s.contenido.objetos.map((clave) => NOMBRE_OBJETO[clave] ?? clave),
+        claves: [...s.contenido.objetos],
+      })),
+      escondite: yo.escondite ? { id: yo.escondite, nombre: nombreCaseta(yo.escondite) } : null,
+      /* R117: a quién ha marcado para robar esta noche (solo sus ojos). */
+      robo: [...(yo.robo ?? [])],
+      /* Acusaciones pendientes en las que este jugador debe votar. */
+      acusacionesPendientes: (estado.acusaciones ?? [])
+        .filter((ac) => !ac.resuelta && ac.votantes.includes(jugadorId) && ac.votos[jugadorId] === undefined)
+        .map((ac) => ({ id: ac.id, acusador: ac.acusador, acusadorNombre: nombreDe(estado, ac.acusador), victima: ac.victima, victimaNombre: nombreDe(estado, ac.victima) })),
+      noche: yo.noche ?? null,
+      padreHoy: yo.padreHoy,
+      entroHoy: yo.entroHoy,
+      /* Cuántas salas del día lleva gastadas, y cuántas le tocan: dos con la
+         insignia de su padre, una de farol (R116). El cliente lo usa para la
+         guía del turno. */
+      entradas: yo.entradas,
+      topeSalas: salasDelDia(estado, jugadorId),
+      cabecera: {
+        texto: `Día ${estado.dia} en el Olimpo`,
+        /* La plataforma pinta la cabecera en trozos: el día en oro y el sitio
+           en gris. `texto` sigue ahí por si alguien lee solo eso. */
+        partes: [
+          { texto: `Día ${estado.dia}`, tono: "oro" },
+          { texto: " en el Olimpo", tono: "gris" },
+        ],
+        recursos: [{ icono: "dracma", valor: yo.dracmas, etiqueta: "dracmas" }],
+      },
+    };
+  },
+
+  bot(estado, jugadorId) {
+    const acciones = olimpo.legales(estado, jugadorId);
+    if (!acciones.length) return null;
+    const votoPendiente = acciones.find((a) => a.tipo === "votar_acusacion");
+    if (votoPendiente) {
+      votoPendiente.voto = Math.random() < 0.5 ? "si" : "no";
+      return votoPendiente;
+    }
+
+    if (estado.fase === "farol") {
+      const linaje = estado.linaje[jugadorId];
+      // 50/50: pick true insignia or a random different god
+      const usarVerdad = Math.random() < 0.5;
+      if (usarVerdad) return acciones.find((a) => a.dios === linaje) ?? acciones[0];
+      const falsas = acciones.filter((a) => a.dios !== linaje);
+      return falsas[Math.floor(Math.random() * falsas.length)] ?? acciones[0];
+    }
+
+    if (estado.fase === "escondite") {
+      /* R117: si va de farol, primero roba a alguien y después elige caseta. */
+      const dormir = acciones.filter((a) => a.tipo === "esconderse");
+      const lista = dormir.length ? dormir : acciones;
+      return lista[Math.floor(Math.random() * lista.length)];
+    }
+
+    /* Gastadas sus salas, el bot elige caseta: su turno no pasa hasta entonces. */
+    if (estado.fase === "dia" && estado.jugadores[jugadorId]?.entroHoy) {
+      const yoBot = estado.jugadores[jugadorId];
+      if (!yoBot.escondite) {
+        const dormir = acciones.filter((a) => a.tipo === "esconderse");
+        const marcar = acciones.filter(
+          (a) => a.tipo === "robar" && !(yoBot.robo ?? []).includes(a.victima)
+        );
+        if (marcar.length && Math.random() < 0.5) {
+          return marcar[Math.floor(Math.random() * marcar.length)];
+        }
+        return dormir[Math.floor(Math.random() * dormir.length)] ?? acciones[0];
+      }
+    }
+
+    /* R92: si le queda un saqueo abierto, elige tres escondites al azar. */
+    if (estado.jugadores[jugadorId]?.saqueo) {
+      const huecos = [0, 1, 2, 3, 4].sort(() => Math.random() - 0.5).slice(0, ELECCIONES);
+      return { tipo: "saquear", elecciones: huecos };
+    }
+
+    /* R94: el pulso es una prueba de mano; el bot para a ciegas. */
+    if (estado.jugadores[jugadorId]?.reto) {
+      return { tipo: "parar", paradas: [Math.random(), Math.random(), Math.random()] };
+    }
+
+    /* La balanza: coge un montón al azar. */
+    if (estado.jugadores[jugadorId]?.balanza) {
+      return { tipo: "elegir_balanza", monton: Math.random() < 0.5 ? 0 : 1 };
+    }
+
+    /* El eco: el bot repite una secuencia al azar. */
+    if (estado.jugadores[jugadorId]?.eco) {
+      const secuencia = estado.jugadores[jugadorId].eco.secuencia ?? [];
+      return { tipo: "eco", toques: secuencia.map(() => Math.floor(Math.random() * 10)) };
+    }
+
+    /* La pesada: el bot coge piezas al azar y casi siempre se lleva la mitad. */
+    if (estado.jugadores[jugadorId]?.peso) {
+      const rondas = estado.jugadores[jugadorId].peso.rondas ?? [];
+      return {
+        tipo: "pesar",
+        rondas: rondas.map((r) => {
+          const cuantas = 1 + Math.floor(Math.random() * Math.min(3, r.piezas.length));
+          return r.piezas
+            .map((_, i) => i)
+            .sort(() => Math.random() - 0.5)
+            .slice(0, cuantas);
+        }),
+      };
+    }
+
+    /* El día de un bot: lo primero los cofres, que no gastan turno; después
+       entra en salas hasta gastar sus dos entradas del día, y solo si no le
+       queda ninguna puerta a mano se queda fuera. */
+    const abrirCofre = acciones.find((a) => a.tipo === "abrir_cofre");
+    if (abrirCofre) return abrirCofre;
+
+    const entrar = acciones.filter((a) => a.tipo === "entrar_sala");
+    if (entrar.length) return entrar[Math.floor(Math.random() * entrar.length)];
+
+    /* Si le sobra dinero, de vez en cuando compra la llave de una sala. */
+    const llaves = acciones.filter((a) => a.tipo === "comprar_llave");
+    if (llaves.length && Math.random() < 0.6) {
+      return llaves[Math.floor(Math.random() * llaves.length)];
+    }
+
+    /* Si la fogata roja obliga a este bot a cambiar de insignia, lo hace. */
+    const cambioForzado = acciones.find((a) => a.tipo === "cambiar_farol");
+    if (cambioForzado && (estado.fogataRojaObligados ?? []).includes(jugadorId) && estado.cambios?.[jugadorId] !== estado.dia) {
+      return cambioForzado;
+    }
+
+    return acciones.find((a) => a.tipo === "ahorrar") ?? acciones[0];
+  },
+};
+
+export default olimpo;

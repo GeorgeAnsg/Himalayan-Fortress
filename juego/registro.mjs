@@ -6,10 +6,12 @@
 
 import bunkerWars from "./bunker-wars.js";
 import sayMyName from "./say-my-name.js";
+import olimpo from "./olimpo.js";
 
 export const JUEGOS = new Map([
   [bunkerWars.id, bunkerWars],
   [sayMyName.id, sayMyName],
+  [olimpo.id, olimpo],
 ]);
 
 export function juego(id) {

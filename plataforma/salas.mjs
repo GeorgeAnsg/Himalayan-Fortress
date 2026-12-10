@@ -246,6 +246,9 @@ export class Mesas {
     if (this.salas.size) console.log(`[mesas] ${this.salas.size} mesa(s) recuperadas`);
     /* Las mesas que se quedaron con el turno de un bot las arranca el reloj de
        `empujarBots` en cuanto el servidor esté en pie. */
+    /* Qué mesas tienen ya una tanda de bots en marcha: sin esto el reloj
+       apilaba tandas y los bots jugaban mucho más rápido de lo que esperan. */
+    this.botsCorriendo = new Set();
     this.relojBots = setInterval(() => this.empujarBots(), 1500);
     this.relojBots.unref?.();
   }
@@ -652,10 +655,31 @@ export class Mesas {
      el cliente vea avanzar las barras del header. */
   async jugarBots(sala, juego) {
     if (!juego?.bot || sala.fase !== "jugando") return;
-    let sigBot = juego.turno(sala.datos.estado);
+    /* Una sola tanda por mesa. El reloj llama cada 1,5 s; sin esta guarda las
+       tandas se apilaban y, aunque cada una espera sus 2 s, el bot recibía
+       jugadas de otras tandas a los pocos segundos. */
+    if (!this.botsCorriendo) this.botsCorriendo = new Set();
+    if (this.botsCorriendo.has(sala.codigo)) return;
+    this.botsCorriendo.add(sala.codigo);
+    try {
+      await this.jugarBotsDeLaMesa(sala, juego);
+    } finally {
+      this.botsCorriendo.delete(sala.codigo);
+    }
+  }
+
+  async jugarBotsDeLaMesa(sala, juego) {
+    /* botPendiente: para juegos (olimpo) donde turno() devuelve null pero hay bots. */
+    const sigBotFn = juego.botPendiente
+      ? (e) => juego.botPendiente(e)
+      : (e) => {
+          const id = juego.turno(e);
+          return sala.datos.jugadores.find((j) => j.id === id)?.esBot ? id : null;
+        };
+    let sigBot = sigBotFn(sala.datos.estado);
     let guard = 0;
-    while (sigBot && sala.datos.jugadores.find((j) => j.id === sigBot)?.esBot && guard++ < 80) {
-      await new Promise((r) => setTimeout(r, 5000));
+    while (sigBot && guard++ < 80) {
+      await new Promise((r) => setTimeout(r, 2000));
       if (sala.fase !== "jugando") break;
       const accionBot = juego.bot(sala.datos.estado, sigBot);
       if (!accionBot) { console.log(`[mesa ${sala.codigo}] ${sigBot} no tiene jugada legal en ${sala.datos.estado?.fase}`); break; }
@@ -678,7 +702,7 @@ export class Mesas {
       }
       this.guardar(sala);
       this.difundir(sala);
-      sigBot = juego.turno(sala.datos.estado);
+      sigBot = sigBotFn(sala.datos.estado);
     }
 
     /* El último bot suelta el turno: el aviso tiene que salir igual que
@@ -709,8 +733,13 @@ export class Mesas {
       if (sala.fase !== "jugando" || !sala.datos.estado) continue;
       const juego = this.juegoDe(sala);
       if (!juego?.bot) continue;
-      const toca = juego.turno(sala.datos.estado);
-      if (!sala.datos.jugadores.find((j) => j.id === toca)?.esBot) continue;
+      const toca = juego.botPendiente
+        ? juego.botPendiente(sala.datos.estado)
+        : (() => {
+            const id = juego.turno(sala.datos.estado);
+            return sala.datos.jugadores.find((j) => j.id === id)?.esBot ? id : null;
+          })();
+      if (!toca) continue;
       this.jugarBots(sala, juego).catch((err) => {
         console.log(`[mesa ${sala.codigo}] el bot falló: ${err?.message ?? err}`);
       });
