@@ -849,7 +849,7 @@ const CSS = `
 .ol-noche-cono-wrap:nth-child(4){z-index:4}
 .ol-noche-cono-wrap:nth-child(5){z-index:5}
 .ol-noche-cono-wrap:nth-child(6){z-index:6}
-.ol-noche-cono-wrap{position:relative;display:inline-block}.ol-noche-tu{position:absolute;top:-18px;left:50%;transform:translateX(-50%);z-index:10;font:700 9px/1 -apple-system,system-ui,"Segoe UI",Roboto,Arial,sans-serif;color:#fff;background:rgba(196,85,63,.9);padding:2px 5px;border-radius:4px;white-space:nowrap;pointer-events:none}.ol-noche-pie{margin:0;text-align:center;font:500 11px/1.35 -apple-system,system-ui,"Segoe UI",Roboto,Arial,sans-serif;letter-spacing:.04em;color:rgba(255,214,200,.85)}
+.ol-noche-tu{position:absolute;top:-18px;left:50%;transform:translateX(-50%);z-index:10;font:700 9px/1 -apple-system,system-ui,"Segoe UI",Roboto,Arial,sans-serif;color:#fff;background:rgba(196,85,63,.9);padding:2px 5px;border-radius:4px;white-space:nowrap;pointer-events:none}.ol-noche-pie{margin:0;text-align:center;font:500 11px/1.35 -apple-system,system-ui,"Segoe UI",Roboto,Arial,sans-serif;letter-spacing:.04em;color:rgba(255,214,200,.85)}
 .ol-noche-resumen{margin:0;text-align:center;font:500 11px/1.4 -apple-system,system-ui,"Segoe UI",Roboto,Arial,sans-serif;color:rgba(242,234,221,.72)}
 /* El amanecer: la bolsa tal cual, con la misma rejilla y los mismos cuadros que
    la bolsa de verdad, y lo que se han llevado tachado. */
@@ -3459,8 +3459,8 @@ ${pasosGuia
                     .map((id, i) => {
                       const dios = insigniaPorJugador[id];
                       if (!dios) return "";
-                      const offset = Math.round((i - (n - 1) / 2) * 10);
-                      return `<span class="ol-noche-cono-wrap" style="transform:translate(calc(-50% + ${offset}px),-50%)"><img class="ol-noche-cono" src="${insigniaDe(dios)}" alt="" /></span>`;
+                      const offset = Math.round((i - (n - 1) / 2) * 22);
+                      return `<span class="ol-noche-cono-wrap" style="transform:translate(calc(-50% + ${offset}px),-50%)"><img class="ol-noche-cono ol-noche-cono-grande" src="${insigniaDe(dios)}" alt="" /></span>`;
                     })
                     .join("")}</div>`;
                 }
