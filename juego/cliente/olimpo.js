@@ -1088,6 +1088,7 @@ let recompensaVista = null;
 let pruebaAbierta = false;
 /* Al guardar la recompensa se entra en la segunda sala elegida, si la hay. */
 let segundaTrasRecompensa = null;
+let autoContinuarTimer = null;
 /* Sala cerrada a la que se entra en cuanto llegue su llave: así «Realizar
    pruebas» abre la sala con un solo toque aunque haya que comprarla. */
 let compraPendiente = null;
@@ -1906,6 +1907,7 @@ function contarBotin(b) {
 }
 
 export function pintar(contenedor, { publica, privada: privadaOriginal, jugadores, tu, acciones = [], alAccion: alAccionExterno, scroll = 0, alFinal = false }) {
+  if (autoContinuarTimer) { clearTimeout(autoContinuarTimer); autoContinuarTimer = null; }
   /* Música del juego: se monta una vez y sobrevive a los repintados. */
   montarMusicaOl();
   const p = publica ?? {};
@@ -2449,7 +2451,7 @@ ${pasosGuia
     ? `<section class="ol-rec-tarjeta">
           <h3 class="ol-rec-titulo">Sin recompensa</h3>
           <p class="ol-rec-veredicto">Has traicionado a tu dios: esta sala no te da nada.</p>
-          <button class="ol-parar ol-llevar" type="button" data-guardar>Continuar</button>
+          <button class="ol-parar ol-llevar" type="button" data-guardar>${!privada?.entroHoy ? "Siguiente sala →" : "Continuar"}</button>
         </section>`
     : resultado
     ? `<section class="ol-rec-tarjeta">
@@ -4646,6 +4648,16 @@ ${pasosGuia
     esperando();
     alAccion?.({ tipo: "continuar" });
   });
+
+  /* Si aún quedan salas por hacer, se avanza solo tras unos segundos, para no
+     tener que pulsar «Continuar» entre sala y sala. */
+  if (resultado && !privada?.entroHoy) {
+    if (autoContinuarTimer) clearTimeout(autoContinuarTimer);
+    autoContinuarTimer = setTimeout(() => {
+      const btn = contenedor.querySelector("[data-guardar]");
+      if (btn) btn.click();
+    }, 3500);
+  }
 
   if (balanza) montarBalanza(contenedor, balanza, alAccion);
 
