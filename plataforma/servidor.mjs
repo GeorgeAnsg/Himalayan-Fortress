@@ -285,7 +285,7 @@ function vistaPara(sala, usuarioId) {
     tipo: "vista",
     version: versionAhora(),
     codigo: sala.codigo,
-    juego: { id: sala.juego, nombre: juego?.nombre ?? sala.juego },
+    juego: { id: sala.juego, nombre: juego?.nombre ?? sala.juego, sinAviso: juego?.sinAvisoTurno ?? false },
     fase: sala.fase,
     anfitrion: sala.anfitrion,
     soyAnfitrion: sala.anfitrion === usuarioId,
@@ -502,7 +502,7 @@ const httpServidor = http.createServer(async (req, res) => {
   let rel = ruta.replace(/^\/+/, "");
   /* Se sirven dos cosas: la app y los tableros de los juegos. El motor del
      juego (las reglas) no sale del servidor. */
-  const permitido = rel.startsWith("app/") || rel.startsWith("juego/cliente/");
+    const permitido = rel.startsWith("app/") || rel.startsWith("juego/");
   /* `app/` se sirve entero menos `app/data`: ahí viven la base SQLite y las
      claves de push, y son la carpeta que se monta como volumen. Aunque la ruta
      caiga bajo app/, no sale nunca por HTTP. */
@@ -513,7 +513,8 @@ const httpServidor = http.createServer(async (req, res) => {
   }
   if (rel.endsWith("/")) rel += "index.html";
   const archivo = path.resolve(RAIZ, rel);
-  const raices = [path.join(RAIZ, "app"), path.join(RAIZ, "juego", "cliente")];
+  const raices = [path.join(RAIZ, "app"), path.join(RAIZ, "juego", "cliente"),
+    path.join(RAIZ, "juego", "olimpo")];
   if (!raices.some((r) => archivo.startsWith(r + path.sep))) {
     res.writeHead(403);
     return res.end("fuera");
@@ -621,8 +622,11 @@ io.on("connection", (socket) => {
      mesa donde estés sentado. */
   const conMesa = (fn) => (datos, acuse) => {
     if (socket.data.version !== versionAhora()) {
+      /* La app vieja no juega, pero tampoco ve un error rojo por pulsar el
+         primer botón: el aviso de versión ya abre el modal obligatorio que
+         recarga. Así el primer toque tras reiniciar no parece un fallo. */
       socket.emit("version", { version: versionAhora() });
-      return responder(acuse, { error: "Tu app es de otra versión. Actualiza para seguir." });
+      return responder(acuse, { actualizar: true });
     }
     const actual = mesas.deUsuario(usuario.id);
     if (!actual) {
