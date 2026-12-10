@@ -3100,7 +3100,6 @@ ${pasosGuia
           }
           return ok ? `<button class="ol-parar ol-llevar" type="button" data-salir-olimpo>Salir del Olimpo</button>` : "";
         })()}
-        <p class="ol-nota ol-centrado">Lo que hay dentro no se anuncia: se descubre al entrar (R31). La llave de sala se compra por la mañana y abre una sola vez.</p>
         <section class="ol-cronica">
           <h3 class="ol-h3 ol-centrado ol-h3-pistas">Crónica del Olimpo</h3>
           ${diasCronica.length
