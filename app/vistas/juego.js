@@ -63,11 +63,13 @@ export function esperarVestibulo(id) {
 export function limpiar() {
   /* La música del juego se para ANTES de quitar el nodo: un <audio> sacado del
      documento sigue sonando. */
-  document.querySelectorAll("body > #bw-musica-audio").forEach((a) => a.pause?.());
+  document.querySelectorAll("body > #bw-musica-audio, body > #ol-musica-audio").forEach((a) => a.pause?.());
   document.querySelectorAll([
     "body > #bw-nav-global",
     "#barra #bw-sonido",
+    "#barra #ol-sonido",
     "body > #bw-musica-audio",
+    "body > #ol-musica-audio",
     "body > .bw-mano-wrap",
     "body > .bw-panel",
     "body > .bw-panel-overlay",
@@ -99,7 +101,7 @@ export function pintar(raiz, { mesa, alAccion, alCuaderno, alSalir, scroll, alFi
      plantilla, que si no se pinta como texto. */
   const nodo = h(`
     <section>
-      ${mesa.esMiTurno
+      ${mesa.esMiTurno || mesa.juego?.sinAviso || mesa.juego?.id === "olimpo"
         ? ""
         : `<div class="turno-aviso espera" id="turno">${turno
             ? `Esperando a <strong>${esc(turno.nombre)}</strong>…`
