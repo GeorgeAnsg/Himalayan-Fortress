@@ -3530,16 +3530,16 @@ ${pasosGuia
       </div>
 
       <nav class="ol-menu" aria-label="Tu mesa">
-        <button class="ol-menu-btn" type="button" data-vista-btn="olimpo" ${enSala ? "disabled" : ""}>Olimpo</button>
-        <button class="ol-menu-btn" type="button" data-vista-btn="sala" ${enSala ? "disabled" : ""}>Sala</button>
+        <button class="ol-menu-btn" type="button" data-vista-btn="olimpo" ${enSala || enFarol ? "disabled" : ""}>Olimpo</button>
+        <button class="ol-menu-btn" type="button" data-vista-btn="sala" ${enSala || enFarol ? "disabled" : ""}>Sala</button>
         <button class="ol-menu-centro" type="button" data-vista-btn="insignia" aria-label="Tu insignia" ${enSala ? "disabled" : ""}>
           ${insigniaActual
             ? `<span class="ol-menu-insignia"><img src="${insigniaDe(insigniaActual)}" alt="Insignia de ${esc(insigniaActual)}" width="294" height="293" /></span>`
             : `<span class="ol-menu-insignia"></span>`}
         </button>
-                 <button class="ol-menu-btn" type="button" data-vista-btn="cabana" ${enSala ? "disabled" : ""}>Cabaña${abribles.length ? `<span class="ol-cabana-tab-cuenta">${abribles.length}</span>` : ""}</button>
-                   ${PRUEBAS_VISIBLE ? `<button class="ol-menu-btn" type="button" data-vista-btn="pruebas" ${enSala ? "disabled" : ""}>Pruebas</button>` : ""}
-        <button class="ol-menu-btn" type="button" data-hoja-btn="dioses">Bolsa</button>
+                 <button class="ol-menu-btn" type="button" data-vista-btn="cabana" ${enSala || enFarol ? "disabled" : ""}>Cabaña${abribles.length ? `<span class="ol-cabana-tab-cuenta">${abribles.length}</span>` : ""}</button>
+                   ${PRUEBAS_VISIBLE ? `<button class="ol-menu-btn" type="button" data-vista-btn="pruebas" ${enSala || enFarol ? "disabled" : ""}>Pruebas</button>` : ""}
+        <button class="ol-menu-btn" type="button" data-hoja-btn="dioses" ${enFarol ? "disabled" : ""}>Bolsa</button>
       </nav>
     </div>`;
 
