@@ -3166,7 +3166,7 @@ ${pasosGuia
                       ${(() => {
                         const r = c.recompensas;
                         if (!r) return "";
-                        const hay = (r.cofres?.length ?? 0) || (r.llaves?.length ?? 0) || (r.objetos?.length ?? 0);
+                        const hay = (r.cofres?.length ?? 0) || (r.llaves?.length ?? 0) || (r.objetos?.length ?? 0) || (r.dracmas ?? 0) > 0;
                         if (!hay) return "";
                         const cofresTomados = new Set(c.botin?.cofres ?? []);
                         const llavesTomadas = new Set(c.botin?.llaves ?? []);
@@ -3186,7 +3186,7 @@ ${pasosGuia
                             const num = tipo === "objeto" ? "" : `<span class="ol-inv-slot-num ol-inv-slot-num-esq">${n}</span>`;
                             return `<div class="ol-rec-slot${tomado ? " conseguido" : ""}"><span class="ol-rec-contenido con-fichas"><img class="ol-escena-ficha" src="${src}" alt="${alt}" /></span>${tomado ? `<span class="ol-conseguido-etiq">conseguido</span>` : ""}${num}</div>`;
                           })
-                          .join("")}</div>`;
+                          .join("")}${(r.dracmas ?? 0) > 0 ? `<span class="ol-cronica-dracmas">${Array(r.dracmas).fill(`<img src="/app/juegos/olimpo/img/iconos/dracma.png" alt="dracma" width="18" height="18" loading="lazy" />`).join("")}</span>` : ""}</div>`;
                       })()}
                       ${(c.botin?.cofres ?? []).length || (c.botin?.llaves ?? []).length || (c.botin?.dracmas ?? 0) || (c.botin?.objetos ?? []).length
                         ? `<span class="ol-cronica-piezas"><span class="ol-cronica-recompensas-tit">Te llevaste:</span>${(c.botin.cofres ?? [])
