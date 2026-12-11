@@ -936,13 +936,10 @@ nueva para R17, si te parece:
   **llevando la insignia propia** — el hermano que quiere robar a su propia
   casa. Sigue habiendo **un solo par** y no se gasta. Sin cerrar: si las Manos
   se quedan así o desaparecen del juego.
-- **R120 [ABIERTA]** **La fogata roja del día 4.** Si al llegar **la cuarta
-  jornada** («cuarta semana» en la mesa; el reloj se cuenta en jornadas, R60)
-  sigue habiendo en una sala **alguien de insignia falsa sin desenmascarar**,
-  esa noche **se enciende una fogata roja** en el patio del campamento (R41) y
-  **lo desvela a todos**: la mesa ve quién es, sin Cristal y sin gastar nada.
-  El farsante tiene hasta el amanecer para cambiarse de insignia (R79) o asumir
-  el farol.
+- **R120 [ABIERTA]** **La fogata roja.** Cada 3 días puede encenderse una
+  fogata roja en el patio del campamento (R41): **ya no desenmascara a nadie**.
+  Su único efecto es obligar a **todos los jugadores** a cambiarse a una
+  insignia ajena; el cambio es efectivo al amanecer siguiente (R86).
   - **Sin cerrar, y no se programa todavía:** qué pasa justo después. Dos
     caminos apuntados: **votar echarlo** de la sala esa noche, o **votar
     obligarlo a llevar su insignia real** el día siguiente (que es lo que R80 ya

@@ -329,10 +329,9 @@ function nuevoDia(estado) {
   const fogatasVerde = [];
   if (estado.dia % 3 === 0) {
     for (const dios of diosesMesaFog) {
-      const hayImpostorCasa = estado.orden.some(
-        (id) => esFarsante(estado, id) && (estado.farol?.[id] ?? estado.linaje?.[id]) === dios
-      );
-      if (hayImpostorCasa && Math.random() < 0.5) {
+      /* La fogata roja ya no desenmascara a nadie: solo obliga a cambiar de
+         insignia. Se enciende por tirada, sin depender de un farsante. */
+      if (Math.random() < 0.5) {
         fogatasRoja.push(dios);
       } else {
         if (Math.random() < 0.5) fogatasAzul.push(dios);
@@ -369,11 +368,27 @@ function nuevoDia(estado) {
     if ((yo.ultimoRegaloRecogidoDia ?? 0) > 0 && estado.dia - yo.ultimoRegaloRecogidoDia < 2) continue;
     const insignia = estado.farol?.[id] ?? estado.linaje?.[id] ?? null;
     if (!insignia || !(estado.fogatasVerde ?? []).includes(insignia)) continue;
-    const clase = Math.random() < 0.5 ? "cofre" : "llave";
-    const campo = clase === "cofre" ? "cofres" : "llaves";
-    const tenidos = new Set([...(yo.bolsa?.[campo] ?? []), ...(yo.estante?.[campo] ?? [])]);
-    let faltante = Array.from({ length: 10 }, (_, i) => i + 1).find((n) => !tenidos.has(n));
-    if (!faltante) faltante = Math.floor(Math.random() * 10) + 1;
+    /* El regalo es una llave o una caja que la persona que lo vea no tenga. */
+    const clases = ["cofre", "llave"];
+    const info = clases.map((c) => {
+      const campo = c === "cofre" ? "cofres" : "llaves";
+      const tenidos = new Set([...(yo.bolsa?.[campo] ?? []), ...(yo.estante?.[campo] ?? [])]);
+      const faltante = Array.from({ length: 10 }, (_, i) => i + 1).find((n) => !tenidos.has(n));
+      return { clase: c, campo, faltante };
+    });
+    const candidatos = info.filter((x) => x.faltante);
+    let elegido;
+    if (candidatos.length === 0) {
+      elegido = info[Math.floor(Math.random() * info.length)];
+      elegido.faltante = Math.floor(Math.random() * 10) + 1;
+    } else if (candidatos.length === 1) {
+      elegido = candidatos[0];
+    } else {
+      elegido = Math.random() < 0.5 ? candidatos[0] : candidatos[1];
+    }
+    const clase = elegido.clase;
+    const campo = elegido.campo;
+    let faltante = elegido.faltante;
     yo.regaloVerde = { clase, numero: faltante, dios: insignia };
   }
 
@@ -710,16 +725,12 @@ function cerrarNoche(estado, eventos) {
     }
     eventos.push({ tipo: "fogataAzul", texto: `Fogata azul en la sala de ${dios}: los hijos de esa casa ganan una sala extra.` });
   }
-  /* Fogata roja: esa noche arde la fogata roja. Al día siguiente, un número
-     al azar de jugadores (la mitad, redondeando arriba) debe cambiarse a una
-     insignia ajena. */
+  /* Fogata roja: esa noche arde la fogata roja. Al día siguiente, todos los
+     jugadores deben cambiarse a una insignia ajena (efectivo al amanecer). */
   if ((estado.fogatasRoja ?? []).length) {
     estado.farolAjenoObligatorio = true;
-    const n = estado.orden.length;
-    const cuantos = Math.max(1, Math.ceil(n / 2));
-    const barajado = [...estado.orden].sort(() => Math.random() - 0.5);
-    estado.fogataRojaObligados = barajado.slice(0, Math.min(cuantos, n));
-    eventos.push({ tipo: "fogataRoja", texto: `Fogata roja: ${estado.fogataRojaObligados.length} deben cambiar de insignia mañana.` });
+    estado.fogataRojaObligados = [...estado.orden];
+    eventos.push({ tipo: "fogataRoja", texto: `Fogata roja: todos deben cambiar de insignia mañana.` });
   }
   resolverNoche(estado, eventos);
   amanecer(estado, eventos);
@@ -1539,6 +1550,18 @@ const olimpo = {
       yo.bolsa[clave].push(r.numero);
       yo.regaloVerde = null;
       yo.ultimoRegaloRecogidoDia = estado.dia;
+      estado.cronica ??= [];
+      estado.cronica.push({
+        dia: estado.dia,
+        sala: null,
+        salaNombre: "Altar",
+        jugadorId,
+        nombre: nombreDe(estado, jugadorId),
+        insignia: estado.farol?.[jugadorId] ?? estado.linaje?.[jugadorId] ?? null,
+        tipo: "regalo",
+        botin: { cofres: r.clase === "cofre" ? [r.numero] : [], llaves: r.clase === "llave" ? [r.numero] : [], dracmas: 0, objetos: [] },
+        gana: true,
+      });
       eventos.push({ tipo: "regalo", texto: `${nombre} recoge un ${r.clase} ${r.numero} del altar.` });
       return { estado, eventos };
     }
@@ -1743,6 +1766,14 @@ const olimpo = {
         tipo: "entrada",
         botin: null,
         gana: null,
+        /* Lo que había en la sala al entrar: las recompensas posibles, para
+           llevar la pista de las cajas y llaves que quedan o se han llevado. */
+        recompensas: {
+          cofres: [...(sala.contenido?.cofres ?? [])],
+          llaves: [...(sala.contenido?.llaves ?? [])],
+          dracmas: sala.contenido?.dracmas ?? 0,
+          objetos: [...(sala.contenido?.objetos ?? [])],
+        },
       };
       estado.cronica.push(visita);
 
@@ -1855,6 +1886,19 @@ const olimpo = {
         for (const a of regalo.augurios) yo.cuaderno.push(a);
         yo.padreRegalo = null;
         yo.ultimoBotin = null;
+        estado.cronica ??= [];
+        estado.cronica.push({
+          dia: estado.dia,
+          sala: null,
+          salaNombre: "Visita del padre",
+          jugadorId,
+          nombre: nombreDe(estado, jugadorId),
+          insignia: estado.farol?.[jugadorId] ?? estado.linaje?.[jugadorId] ?? null,
+          tipo: "padre",
+          botin: { cofres: [], llaves: [], dracmas: 0, objetos: [] },
+          gana: true,
+          texto: `Visita del padre: ${regalo.augurios?.length ?? 0} augurio(s)`,
+        });
         eventos.push({ tipo: "padre", texto: `${nombre} da las gracias a su padre.`, a: jugadorId });
       }
       return { estado, eventos };

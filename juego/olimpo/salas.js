@@ -415,10 +415,34 @@ export function repartir({ semilla, dia, cofres = [], llaves = [], objetos = OBJ
   let k = 0;
   while (mazoCofres.length) salas[pagos[k++ % pagos.length]].contenido.cofres.push(mazoCofres.pop());
 
-  /* Las llaves, por su cuenta: la de un cofre no duerme con su cofre. */
-  for (const i of abiertas) if (mazoLlaves.length) salas[i].contenido.llaves.push(mazoLlaves.pop());
-  k = 0;
-  while (mazoLlaves.length) salas[pagos[k++ % pagos.length]].contenido.llaves.push(mazoLlaves.pop());
+  /* Las llaves, por su cuenta: la de un cofre no duerme con su cofre. Se
+     reparten evitando que una sala guarde la llave del cofre que ya tiene. */
+  const capacidades = Array(salas.length).fill(0);
+  let restantes = mazoLlaves.length;
+  for (const i of abiertas) {
+    if (restantes > 0) { capacidades[i]++; restantes--; }
+  }
+  let kk = 0;
+  while (restantes > 0) {
+    capacidades[pagos[kk % pagos.length]]++;
+    kk++;
+    restantes--;
+  }
+  for (const num of mazoLlaves) {
+    let elegido = -1;
+    for (let i = 0; i < salas.length; i++) {
+      if (capacidades[i] <= 0) continue;
+      if (salas[i].contenido.cofres.includes(num)) continue;
+      elegido = i; break;
+    }
+    if (elegido === -1) {
+      for (let i = 0; i < salas.length; i++) {
+        if (capacidades[i] > 0) { elegido = i; break; }
+      }
+    }
+    salas[elegido].contenido.llaves.push(num);
+    capacidades[elegido]--;
+  }
 
   /* Los objetos que aún no tiene nadie, en salas distintas. */
   const sitios = barajar(salas.map((_, i) => i), r);

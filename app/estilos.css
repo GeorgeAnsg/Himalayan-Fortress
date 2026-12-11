@@ -138,7 +138,7 @@ a { color: var(--plata); }
   top: 0;
   left: 0;
   right: 0;
-  z-index: 20;
+  z-index: 201;
   /* Tres columnas: la marca queda en el centro exacto y los iconos a la
      derecha, aunque el ancho de cada lado sea distinto. */
   display: grid;
@@ -220,6 +220,10 @@ a { color: var(--plata); }
   color: var(--plata-claro);
   white-space: nowrap;
 }
+/* Los tonos que puede pedir un juego para su cabecera: el dato en oro y lo de
+   alrededor en gris, por ejemplo «Día 6» en el Olimpo. */
+.barra-ciclo .oro { color: #e6c169; }
+.barra-ciclo .gris { color: #8a8580; }
 .barra-recursos {
   display: flex; align-items: center; gap: 9px;
   margin-right: 6px;

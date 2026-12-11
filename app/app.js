@@ -186,7 +186,7 @@ function alMesa(vista) {
   /* Avisos que salen de la mesa, no de la jugada: turno, empieza, final. */
   if (antes) {
     if (vista.fase === "jugando" && antes.fase !== "jugando") {
-      avisos.avisarLocal("Empieza la partida", `Himalayan Fortress · ${vista.codigo}`, `empieza-${vista.codigo}`);
+      avisos.avisarLocal("Empieza la partida", `${vista.juego?.nombre ?? "Tu mesa"} · ${vista.codigo}`, `empieza-${vista.codigo}`);
     }
     if (vista.fase === "final" && antes.fase !== "final") {
       avisos.avisarLocal("Se acabó", "Ya están los resultados.", `fin-${vista.codigo}`);
@@ -372,6 +372,7 @@ function pintarMesa() {
     mesa: estado.mesa,
     alAccion: (accion) => estado.conexion.accion(accion),
     alCuaderno: (datos) => estado.conexion.cuaderno(datos),
+    alMatriz: (datos) => estado.conexion.matriz(datos),
     alSalir: salirDeMesa,
   });
 }
@@ -486,9 +487,17 @@ function pintarCabeceraJuego() {
 
   const ciclo = document.getElementById("ciclo");
   if (ciclo) {
-    const n = cab?.ciclo;
-    ciclo.hidden = !n;
-    ciclo.textContent = n ? (cab.ciclos ? `Ciclo ${n} de ${cab.ciclos}` : `Ciclo ${n}`) : "";
+    const texto = cab?.texto ?? (cab?.ciclo ? (cab.ciclos ? `Ciclo ${cab.ciclo} de ${cab.ciclos}` : `Ciclo ${cab.ciclo}`) : "");
+    ciclo.hidden = !texto;
+    /* Si el juego manda la cabecera troceada, cada trozo lleva su tono. */
+    const partes = cab?.partes ?? null;
+    if (Array.isArray(partes) && partes.length) {
+      ciclo.innerHTML = partes
+        .map((p) => `<span class="${esc(p.tono ?? "")}">${esc(String(p.texto ?? ""))}</span>`)
+        .join("");
+    } else {
+      ciclo.textContent = texto;
+    }
   }
   const rec = document.getElementById("recursos");
   if (rec) {
@@ -526,8 +535,8 @@ function abrirAjustes() {
           <span class="ajustes-etq">Cuenta</span>
           <span class="ajustes-val">${esc(estado.usuario.nombre)}</span>
         </div>
-        ${estado.mesa ? `<button class="ajustes-boton peligro" id="aj-salir-partida" type="button">
-          ${estado.mesa.fase === "jugando" ? "Salir de la partida" : "Salir de la mesa"}
+        ${estado.mesa || sesion.leer()?.sala ? `<button class="ajustes-boton peligro" id="aj-salir-partida" type="button">
+          ${estado.mesa?.fase === "jugando" ? "Salir de la partida" : "Salir de la mesa"}
         </button>` : ""}
       </div>`,
     botones: [

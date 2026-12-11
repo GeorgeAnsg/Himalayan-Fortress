@@ -273,14 +273,14 @@ const rondasPeso = (sala, r = Math.random) => {
 const TIEMPO_PESO = 7000;
 const PRUEBAS_CONTENIDO = {
   "sala-1": { cofres: [1, 2], llaves: [1], dracmas: 3, claves: ["cristal"] },
-  "sala-2": { cofres: [8], llaves: [1], dracmas: 5, claves: ["cubrir"] },
+  "sala-2": { cofres: [8], llaves: [1], dracmas: 5, claves: ["antorcha"] },
   "sala-4": { cofres: [10], llaves: [1], dracmas: 4, claves: ["manos"] },
   "sala-5": { cofres: [11], llaves: [2], dracmas: 2, claves: ["cristal"] },
   "sala-8": { cofres: [9], llaves: [2], dracmas: 3, claves: ["enmascarar"] },
-  "sala-9": { cofres: [12], llaves: [3], dracmas: 6, claves: ["cubrir"] },
+  "sala-9": { cofres: [12], llaves: [3], dracmas: 6, claves: ["hilo"] },
   "sala-6": { cofres: [3], llaves: [2], dracmas: 5, claves: ["manos"] },
   "sala-7": { cofres: [1], llaves: [3], dracmas: 2, claves: ["enmascarar"] },
-  "sala-10": { cofres: [2, 4], llaves: [1], dracmas: 4, claves: ["cubrir"] },
+  "sala-10": { cofres: [2, 4], llaves: [1], dracmas: 4, claves: ["enmascarar"] },
   "sala-3": { cofres: [5, 6], llaves: [2], dracmas: 4, claves: ["manos"] },
   "sala-11": { cofres: [7], llaves: [3], dracmas: 6, claves: ["cristal"] },
 };
@@ -737,7 +737,7 @@ const CSS = `
 .ol-cronica-tab{flex:0 0 auto;padding:6px 11px;border-radius:999px;border:1px solid rgba(230,193,105,.32);background:rgba(0,0,0,.35);color:rgba(242,234,221,.62);font:700 9px/1 -apple-system,system-ui,"Segoe UI",Roboto,Arial,sans-serif;letter-spacing:.12em;text-transform:uppercase;cursor:pointer}
 .ol-cronica-tab.on{border-color:var(--oro);background:var(--oro);color:#191307}
 .ol-cronica-lista{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:7px}
-.ol-cronica-lista li{display:flex;align-items:flex-start;gap:7px;font-size:12px;line-height:1.35;color:rgba(242,234,221,.8)}
+.ol-cronica-lista li{display:flex;align-items:flex-start;gap:7px;flex-wrap:wrap;font-size:12px;line-height:1.35;color:rgba(242,234,221,.8)}
 .ol-cronica-ins{flex:0 0 auto;width:20px;height:20px;border-radius:50%;overflow:hidden;background:#0c0a08;border:.5px solid rgba(230,193,105,.5)}
 .ol-cronica-ins img{display:block;width:100%;height:100%;object-fit:contain}
 .ol-cronica-texto b{color:#f2eadd;font-weight:600}
@@ -745,6 +745,14 @@ const CSS = `
 /* La caja y la llave que se llevó, con su color, al final de la línea. */
 .ol-cronica-piezas{display:inline-flex;align-items:center;gap:3px;flex:0 0 auto;margin-left:auto}
 .ol-cronica-piezas img{display:block;width:18px;height:18px;object-fit:contain;mix-blend-mode:screen}
+/* Debajo de la línea: las recompensas que había en la sala, para llevar la
+   pista de las cajas y llaves que quedan. */
+.ol-cronica-recompensas{flex-basis:100%;display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px;padding-left:27px}
+.ol-cronica-recompensas-tit{margin-right:4px;font:600 9px/1 -apple-system,system-ui,"Segoe UI",Roboto,Arial,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:rgba(230,193,105,.6);align-self:center}
+.ol-cronica-recompensas-grande{gap:8px}
+.ol-rec-slot.conseguido{border-color:#7fb069;box-shadow:0 0 0 1px rgba(127,176,105,.5)}
+.ol-rec-slot.conseguido::after{content:"";position:absolute;inset:0;background:rgba(0,0,0,.35);z-index:1;pointer-events:none}
+.ol-conseguido-etiq{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:700 9px/1 -apple-system,system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#7fb069;pointer-events:none;transform:rotate(-12deg);text-shadow:0 0 4px rgba(127,176,105,.6);z-index:2}
 /* El nombre griego: la mesa no ve el de la cuenta. */
 .ol-apodo{display:flex;flex-direction:column;align-items:center;gap:6px;margin:8px 0 2px}
 .ol-apodo-lbl{font:600 9px/1 -apple-system,system-ui,"Segoe UI",Roboto,Arial,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:rgba(242,234,221,.55)}
@@ -841,6 +849,7 @@ const CSS = `
 .ol-noche-conos{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;justify-content:center;align-items:center;pointer-events:none;z-index:4;width:100%;height:100%}
 .ol-noche-cono{width:24px !important;height:24px !important;aspect-ratio:1/1;border-radius:50%;object-fit:contain;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.45);margin:0 2px}
 .ol-noche-cono-grande{width:44px !important;height:44px !important}
+.ol-noche-cono-pequeno{width:22px !important;height:22px !important}
 .ol-noche-conos-grupo{position:relative;display:inline-block;width:100%;height:100%}
 .ol-noche-cono-wrap{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
 .ol-noche-cono-wrap:nth-child(1){z-index:1}
@@ -1102,6 +1111,7 @@ let cabanaPanelActivo = "sospechas";
 let matrizDeduccion = {}; // "altar:categoria" → valor deducido (solo local)
 let pistasTachadas = new Set(); // números de pistas marcadas como usadas (solo local)
 let semillaMatrizActual = null;
+let matrizSyncExterno = null; // envía la matriz al servidor (persistencia por jugador)
 function cargarMatrizSiCambia(semilla) {
   if (semilla === semillaMatrizActual) return;
   semillaMatrizActual = semilla;
@@ -1125,6 +1135,7 @@ function guardarMatriz() {
       tach: [...pistasTachadas],
     }));
   } catch (e) {}
+  try { matrizSyncExterno?.({ ded: matrizDeduccion, tach: [...pistasTachadas] }); } catch (e) {}
 }
 let nocheAnimada = null; // "dia-N" para no repetir la animación
 /* Día, fase y si tu día se ha acabado: al cambiar, la pantalla vuelve a la
@@ -1906,12 +1917,35 @@ function contarBotin(b) {
   return (b.cofres?.length ?? 0) + (b.llaves?.length ?? 0) + (b.objetos?.length ?? 0);
 }
 
-export function pintar(contenedor, { publica, privada: privadaOriginal, jugadores, tu, acciones = [], alAccion: alAccionExterno, scroll = 0, alFinal = false }) {
+export function pintar(contenedor, { publica, privada: privadaOriginal, jugadores, tu, acciones = [], alAccion: alAccionExterno, alMatriz: alMatrizExterno, scroll = 0, alFinal = false }) {
   if (autoContinuarTimer) { clearTimeout(autoContinuarTimer); autoContinuarTimer = null; }
   /* Música del juego: se monta una vez y sobrevive a los repintados. */
   montarMusicaOl();
   const p = publica ?? {};
+  matrizSyncExterno = typeof alMatrizExterno === "function" ? alMatrizExterno : null;
+  const semillaAnterior = semillaMatrizActual;
+  const semillaCambio = semillaAnterior !== p?.semilla;
   cargarMatrizSiCambia(p?.semilla);
+  /* Persistencia en servidor: si el servidor trae la matriz del jugador, se
+     usa como fuente de verdad (sobrevive a reinicios y deploys). */
+  const matrizServidor = (!sandbox && privadaOriginal && privadaOriginal.matriz) || null;
+  if (matrizServidor && p?.semilla) {
+    const s = matrizServidor;
+    let aplicar = false;
+    if (semillaCambio) {
+      // nueva semilla: si el servidor tiene datos, sobrescribe (localStorage ya cargó)
+      aplicar = !!(s.ded && Object.keys(s.ded).length) || (Array.isArray(s.tach) && s.tach.length > 0);
+    } else {
+      // misma semilla: solo si no hay datos locales
+      aplicar = Object.keys(matrizDeduccion).length === 0 && pistasTachadas.size === 0
+        && (!!s.ded && Object.keys(s.ded).length > 0 || (Array.isArray(s.tach) && s.tach.length > 0));
+    }
+    if (aplicar) {
+      if (s.ded && typeof s.ded === "object") matrizDeduccion = { ...s.ded };
+      if (Array.isArray(s.tach)) pistasTachadas = new Set(s.tach);
+      guardarMatriz();
+    }
+  }
   /* La app vacía la pantalla antes de este repintado; el scroll que tenía el
      jugador llega en `scroll` y se devuelve al final del pintado, para que la
      jugada de otro no le suba la vista. */
@@ -2099,9 +2133,12 @@ export function pintar(contenedor, { publica, privada: privadaOriginal, jugadore
   }
   /* La crónica va por jornadas: el día más nuevo arriba y, dentro, lo último
      primero. */
+  /* La crónica personal: solo tus visitas, para que sigas la pista de las
+     cajas y llaves que has recogido. */
+  const cronicaPersonal = cronica.filter((c) => c.jugadorId === tu);
   const diasCronica = (() => {
     const porDia = new Map();
-    for (const c of cronica) {
+    for (const c of cronicaPersonal) {
       const d = Number(c.dia) || 0;
       if (!porDia.has(d)) porDia.set(d, []);
       porDia.get(d).push(c);
@@ -2210,7 +2247,7 @@ export function pintar(contenedor, { publica, privada: privadaOriginal, jugadore
     "llama-rosa": "fogata rosa",
     "llama-azul": "fogata azul - sala extra",
     "llama-rojo": "fogata roja - traición",
-    "llama-verde": "fogata verde - regalo",
+    "llama-verde": "FOGATA VERDE REGALO",
   };
   const salaDeInsignia = SALA_DE_INSIGNIA[insigniaActual] ?? null;
   /* Quiénes están en esta sala: los que llevan encendido este mismo farol. */
@@ -2537,10 +2574,16 @@ ${pasosGuia
     return partes.length === 1 ? partes[0] : `${partes.slice(0, -1).join(", ")} y ${partes.at(-1)}`;
   };
   const textoVisita = (c) => {
-    const donde = `entró en ${c.salaNombre ?? "una sala"}`;
-    if (!c.botin) return `${donde}.`;
-    const que = listaBotin(c.botin);
-    return que ? `${donde} y se llevó ${que}.` : `${donde} y no encontró nada.`;
+    if (c.texto) return c.texto;
+    if (c.tipo === "regalo") {
+      const que = listaBotin(c.botin);
+      return que ? `recogió ${que} del altar.` : `recogió un regalo del altar.`;
+    }
+    if (c.tipo === "padre") {
+      return `recibió la visita de su padre.`;
+    }
+    const verbo = c.jugadorId === tu ? "has entrado en" : "entró en";
+    return `${verbo} ${c.salaNombre ?? "una sala"}.`;
   };
 
   /* Realizar pruebas: al cerrar la primera sala se entra solo en la segunda. */
@@ -2620,7 +2663,9 @@ ${pasosGuia
           ? piezaImg("llave", item.numero)
           : item.tipo === "dracma"
             ? `<img class="ol-inv-slot-img" src="/app/juegos/olimpo/img/iconos/dracma.png" alt="dracma" width="128" height="128" />`
-            : `<span class="ol-inv-slot-ico">✦</span>`;
+            : item.tipo === "objeto"
+              ? `<img class="ol-inv-slot-img" src="/app/juegos/olimpo/img/objetos/${esc(item.clave)}.webp" alt="${esc(item.nombre ?? item.clave)}" width="128" height="128" />`
+              : `<span class="ol-inv-slot-ico">✦</span>`;
     return `<div class="ol-inv-slot${item.robado ? " robado" : ""}" title="${esc(item.nombre ?? "")}">${img}${item.robado ? `<span class="ol-robado-etiq">robado</span>` : ""}</div>`;
   };
   const itemsDeBolsa = (caja) => [
@@ -2664,8 +2709,8 @@ ${pasosGuia
         .join("")}</div>`;
     /* Las noches resueltas antes de guardar la foto de la bolsa no la tienen:
        en esas no se enseña la sección en vez de decir que ibas vacío. */
-    const antes = itemsDeBolsa(miNoche.antes);
-    const traido = (miNoche.robadoA ?? []).flatMap((r) => itemsDeBolsa(r.robado));
+    const antes = itemsDeBolsa(miNoche.antes).filter((i) => i.tipo !== "objeto");
+    const traido = (miNoche.robadoA ?? []).flatMap((r) => itemsDeBolsa(r.robado)).filter((i) => i.tipo !== "objeto");
     const slotRobadoA = (item) => {
       const img =
         item.tipo === "cofre"
@@ -2674,7 +2719,9 @@ ${pasosGuia
             ? piezaImg("llave", item.numero)
             : item.tipo === "dracma"
               ? `<img class="ol-inv-slot-img" src="/app/juegos/olimpo/img/iconos/dracma.png" alt="dracma" width="128" height="128" />`
-              : `<span class="ol-inv-slot-ico">✦</span>`;
+              : item.tipo === "objeto"
+                ? `<img class="ol-inv-slot-img" src="/app/juegos/olimpo/img/objetos/${esc(item.clave)}.webp" alt="${esc(item.nombre ?? item.clave)}" width="128" height="128" />`
+                : `<span class="ol-inv-slot-ico">✦</span>`;
       return `<div class="ol-inv-slot robado-a" title="${esc(item.nombre ?? "")}">${img}<span class="ol-robado-etiq ol-robado-etiq-propio">has robado</span></div>`;
     };
     const slotsHtml = [
@@ -3105,7 +3152,7 @@ ${pasosGuia
           return ok ? `<button class="ol-parar ol-llevar" type="button" data-salir-olimpo>Salir del Olimpo</button>` : "";
         })()}
         <section class="ol-cronica">
-          <h3 class="ol-h3 ol-centrado ol-h3-pistas">Crónica del Olimpo</h3>
+          <h3 class="ol-h3 ol-centrado ol-h3-pistas">Aprendizaje del Olimpo</h3>
           ${diasCronica.length
             ? `<div class="ol-cronica-tabs" role="tablist">${[...diasCronica]
                 .map(({ dia }) => `<button class="ol-cronica-tab${dia === diaCronica ? " on" : ""}" type="button" role="tab" aria-selected="${dia === diaCronica}" data-cronica-dia="${dia}">Día ${dia}</button>`)
@@ -3116,20 +3163,45 @@ ${pasosGuia
                     .map((c) => `<li>
                       ${c.insignia ? `<span class="ol-cronica-ins"><img src="${insigniaDe(c.insignia)}" alt="" width="64" height="64" /></span>` : ""}
                       <span class="ol-cronica-texto"><b class="${c.jugadorId === tu ? "ol-cronica-tu" : ""}">${esc(c.jugadorId === tu ? "tú" : (c.nombre ?? "alguien"))}</b> ${esc(textoVisita(c))}</span>
+                      ${(() => {
+                        const r = c.recompensas;
+                        if (!r) return "";
+                        const hay = (r.cofres?.length ?? 0) || (r.llaves?.length ?? 0) || (r.objetos?.length ?? 0);
+                        if (!hay) return "";
+                        const cofresTomados = new Set(c.botin?.cofres ?? []);
+                        const llavesTomadas = new Set(c.botin?.llaves ?? []);
+                        const objetosTomados = new Set(c.botin?.objetos ?? []);
+                        const cuadrados = [
+                          ...(r.cofres ?? []).map((n) => ({ tipo: "cofre", n, tomado: cofresTomados.has(n) })),
+                          ...(r.llaves ?? []).map((n) => ({ tipo: "llave", n, tomado: llavesTomadas.has(n) })),
+                          ...(r.objetos ?? []).map((o) => ({ tipo: "objeto", n: o, tomado: objetosTomados.has(o) })),
+                        ];
+                        if (!cuadrados.length) return "";
+                        return `<div class="ol-cronica-recompensas ol-cronica-recompensas-grande"><span class="ol-cronica-recompensas-tit">Había:</span>${cuadrados
+                          .map(({ tipo, n, tomado }) => {
+                            const src = tipo === "objeto"
+                              ? `/app/juegos/olimpo/img/objetos/${esc(n)}.webp`
+                              : `/app/juegos/olimpo/img/cofres-y-llaves/${tipo}-${file(n)}.webp`;
+                            const alt = tipo === "objeto" ? esc(n) : `${tipo} ${n}`;
+                            const num = tipo === "objeto" ? "" : `<span class="ol-inv-slot-num ol-inv-slot-num-esq">${n}</span>`;
+                            return `<div class="ol-rec-slot${tomado ? " conseguido" : ""}"><span class="ol-rec-contenido con-fichas"><img class="ol-escena-ficha" src="${src}" alt="${alt}" /></span>${tomado ? `<span class="ol-conseguido-etiq">conseguido</span>` : ""}${num}</div>`;
+                          })
+                          .join("")}</div>`;
+                      })()}
                       ${(c.botin?.cofres ?? []).length || (c.botin?.llaves ?? []).length || (c.botin?.dracmas ?? 0) || (c.botin?.objetos ?? []).length
-                        ? `<span class="ol-cronica-piezas">${(c.botin.cofres ?? [])
+                        ? `<span class="ol-cronica-piezas"><span class="ol-cronica-recompensas-tit">Te llevaste:</span>${(c.botin.cofres ?? [])
                             .map((n) => `<img src="/app/juegos/olimpo/img/cofres-y-llaves/cofre-${file(n)}.webp" alt="caja ${n}" width="20" height="20" loading="lazy" />`)
                             .join("")}${(c.botin.llaves ?? [])
                             .map((n) => `<img src="/app/juegos/olimpo/img/cofres-y-llaves/llave-${file(n)}.webp" alt="llave ${n}" width="20" height="20" loading="lazy" />`)
                             .join("")}${(c.botin?.dracmas ?? 0) > 0 ? `<img src="/app/juegos/olimpo/img/iconos/dracma.png" alt="dracma" width="18" height="18" loading="lazy" />` : ""}${(c.botin.objetos ?? [])
                             .map((o) => `<img src="/app/juegos/olimpo/img/objetos/${esc(o)}.webp" alt="${esc(o)}" width="20" height="20" loading="lazy" />`)
                             .join("")}</span>`
-                        : ""}
+                        : `<span class="ol-cronica-piezas"><span class="ol-cronica-recompensas-tit">No encontraste nada.</span></span>`}
                     </li>`)
                     .join("")}</ul>
                 </div>`)
                 .join("")
-            : `<p class="ol-vacio">Todavía no ha entrado nadie en las salas.</p>`}
+            : `<p class="ol-vacio">Todavía no has entrado en ninguna sala.</p>`}
         </section>
       </section></div>`}
 
@@ -3141,7 +3213,7 @@ ${pasosGuia
                <img class="ol-sala-llama" src="/app/juegos/olimpo/img/salas/llamas/${LLAMA_SALA}.png" alt="" width="84" height="234" />`
             : ""}
           <figcaption class="ol-escena-titulo">${insigniaActual ? `Sala de los hijos de ${esc(insigniaActual)}` : "Sala del Dios"}</figcaption>
-          <span class="ol-escena-prueba-tag">${esc(FOGATA_ETIQUETA_SALA[LLAMA_SALA] ?? "fogata")}</span>
+          <span class="ol-escena-prueba-tag" style="${LLAMA_SALA === 'llama-verde' ? 'color:#e6c169;' : ''}">${esc(FOGATA_ETIQUETA_SALA[LLAMA_SALA] ?? "fogata")}</span>
           ${enLaSala.length
             ? `<div class="ol-sala-slots">${enLaSala
                 .map((j, i) => {
@@ -3163,7 +3235,6 @@ ${pasosGuia
                 })
                 .join("")}</div>`
             : ""}
-        ${privada?.regaloVerde ? `<div style="position:absolute;left:50%;bottom:10px;transform:translateX(-50%);z-index:5;pointer-events:auto;background:#000;padding:4px;border-radius:8px"><button class="ol-inv-slot" type="button" data-recoger-regalo style="width:84px;height:84px"><img class="ol-inv-slot-img" src="/app/juegos/olimpo/img/cofres-y-llaves/${privada.regaloVerde.clase === "llave" ? "llave" : "cofre"}-${String(privada.regaloVerde.numero).padStart(2, "0")}.webp" alt="${privada.regaloVerde.clase} ${privada.regaloVerde.numero}" width="256" height="256" loading="lazy" onerror="this.style.display='none'" /><span class="ol-inv-slot-num ol-inv-slot-num-esq">${privada.regaloVerde.numero}</span></button><span style="display:block;text-align:center;font:600 10px/1.2 -apple-system,system-ui,sans-serif;color:rgba(255,214,200,.85);margin-top:2px">${privada.regaloVerde.dios ? `Regalo de ${esc(privada.regaloVerde.dios)}` : "Regalo"}</span></div>` : ""}
         </figure>
         ${(privada?.fogataRoja || privada?.fogataVerde || privada?.fogataAzul)
           ? `<div class="ol-fogatas-bloque" style="margin:10px 0;padding:12px;border:1px solid rgba(230,193,105,.3);border-radius:10px;background:rgba(230,193,105,.05);display:flex;flex-direction:column;gap:10px;text-align:center;">
@@ -3189,18 +3260,27 @@ ${pasosGuia
                   </div>`
                 : ""}
               ${privada?.fogataVerde
-                ? `<div style="padding:8px;border:1px solid rgba(108,198,108,.3);border-radius:8px;background:rgba(108,198,108,.06);">
-                    <h4 style="margin:0 0 6px;font-size:14px;color:#6c6;">Fogata verde, regalo</h4>
+                ? `<div style="padding:8px;border:1px solid rgba(64,201,162,.4);border-radius:8px;background:rgba(64,201,162,.08);">
+                    <h4 style="margin:0 0 6px;font-size:14px;color:#40c9a2;text-transform:uppercase;">FOGATA VERDE</h4>
                     ${privada?.regaloVerde
-                      ? `<p class="ol-nota" style="color:#6c6;margin:0;text-align:center;">${esc(insigniaActual ?? "Tu dios")} te regala un ${privada.regaloVerde.clase === "llave" ? "llave" : "cofre"} ${privada.regaloVerde.numero}. Recógelo en la sala.</p>`
+                      ? `<div style="display:flex;flex-direction:column;align-items:center;gap:6px;">
+                          <span style="display:block;font:600 10px/1.2 -apple-system,system-ui,sans-serif;color:rgba(64,201,162,.9);text-transform:uppercase;">${privada.regaloVerde.dios ? `regalo de ${esc(privada.regaloVerde.dios)}` : "regalo"}. tócalo para recogerlo.</span>
+                          <button class="ol-inv-slot" type="button" data-recoger-regalo style="width:84px;height:84px;"><img class="ol-inv-slot-img" src="/app/juegos/olimpo/img/cofres-y-llaves/${privada.regaloVerde.clase === "llave" ? "llave" : "cofre"}-${String(privada.regaloVerde.numero).padStart(2, "0")}.webp" alt="${privada.regaloVerde.clase} ${privada.regaloVerde.numero}" width="256" height="256" loading="lazy" onerror="this.style.display='none'" /><span class="ol-inv-slot-num ol-inv-slot-num-esq">${privada.regaloVerde.numero}</span></button>
+                        </div>`
                       : `<p class="ol-nota" style="margin:0;color:rgba(242,234,221,.7);">Fogata verde en la sala de ${esc(insigniaActual ?? "")}: sus hijos reciben un regalo. ${privada?.ultimoRegaloRecogidoDia ? "Ya has recogido el tuyo." : ""}</p>`}
                   </div>`
                 : ""}
               ${privada?.fogataAzul
-                ? `<div style="padding:8px;border:1px solid rgba(108,170,255,.3);border-radius:8px;background:rgba(108,170,255,.06);">
-                    <h4 style="margin:0 0 6px;font-size:14px;color:#6cf;">Fogata azul, sala extra</h4>
+                ? `<div style="padding:8px;border:1px solid rgba(108,170,255,.4);border-radius:8px;background:rgba(108,170,255,.08);">
+                    <h4 style="margin:0 0 6px;font-size:14px;color:#6cf;text-transform:uppercase;">FOGATA AZUL</h4>
                     ${String(privada?.insignia ?? "").toLowerCase() === String(privada?.fogataAzulDios ?? "").toLowerCase()
-                      ? `<p class="ol-nota" style="color:#6cf;margin:0;">${esc(privada?.fogataAzulDios ?? insigniaActual ?? "Tu dios")} te regala una sala extra para el siguiente turno.</p>`
+                      ? `<div style="display:flex;flex-direction:column;align-items:center;gap:6px;">
+                          <span style="display:block;font:600 10px/1.2 -apple-system,system-ui,sans-serif;color:rgba(108,170,255,.9);text-transform:uppercase;">regalo de una sala más al día siguiente.</span>
+                          <div class="ol-inv-slot" style="width:84px;height:84px;position:relative;display:grid;place-items:center;">
+                            <img class="ol-inv-slot-img" src="/app/juegos/olimpo/img/estancias/puertas/puerta-1.webp" alt="sala extra" width="256" height="256" loading="lazy" onerror="this.style.display='none'" />
+                            <span style="position:absolute;bottom:2px;right:6px;font:700 18px/1 -apple-system,system-ui,sans-serif;color:#6cf;text-shadow:0 0 4px rgba(0,0,0,.8);">+1</span>
+                          </div>
+                        </div>`
                       : `<p class="ol-nota" style="margin:0;color:rgba(242,234,221,.7);">Fogata azul en la sala de ${esc(privada?.fogataAzulDios ?? "")}: sus hijos ganan una sala extra mañana.</p>`}
                   </div>`
                 : ""}
@@ -3253,7 +3333,7 @@ ${pasosGuia
           <button class="ol-cabana-tab${cabanaPanelActivo === "sospechas" ? " on" : ""}" type="button" data-cabana-tab="sospechas">Semidioses</button>
           <button class="ol-cabana-tab${cabanaPanelActivo === "inventario" ? " on" : ""}" type="button" data-cabana-tab="inventario">Arcón${abribles.length ? `<span class="ol-cabana-tab-cuenta">${abribles.length}</span>` : ""}</button>
           <span class="ol-cabana-subnav-centro" aria-hidden="true"></span>
-          <button class="ol-cabana-tab${cabanaPanelActivo === "pistas" ? " on" : ""}" type="button" data-cabana-tab="pistas">Augurios${pistas.length ? `<span class="ol-cabana-tab-cuenta">${pistas.length}</span>` : ""}</button>
+                     <button class="ol-cabana-tab${cabanaPanelActivo === "pistas" ? " on" : ""}" type="button" data-cabana-tab="pistas">Augurios</button>
           <button class="ol-cabana-tab${cabanaPanelActivo === "matriz" ? " on" : ""}" type="button" data-cabana-tab="matriz">Altares</button>
         </nav>
 
@@ -3463,8 +3543,8 @@ ${pasosGuia
                     .map((id, i) => {
                       const dios = insigniaPorJugador[id];
                       if (!dios) return "";
-                      const offset = Math.round((i - (n - 1) / 2) * 22);
-                      return `<span class="ol-noche-cono-wrap" style="transform:translate(calc(-50% + ${offset}px),-50%)"><img class="ol-noche-cono ol-noche-cono-grande" src="${insigniaDe(dios)}" alt="" /></span>`;
+                      const offset = Math.round((i - (n - 1) / 2) * 11);
+                      return `<span class="ol-noche-cono-wrap" style="transform:translate(calc(-50% + ${offset}px),-50%)"><img class="ol-noche-cono ol-noche-cono-pequeno" src="${insigniaDe(dios)}" alt="" /></span>`;
                     })
                     .join("")}</div>`;
                 }
@@ -3804,6 +3884,7 @@ ${pasosGuia
       : "Elige dónde pasar la noche";
     if (nochePasar) nochePasar.hidden = verMonstruo;
     if (nocheCerrar) nocheCerrar.hidden = !verMonstruo;
+    if (nocheCerrar) nocheCerrar.disabled = !!(animar && amanecerAnimado === false && verMonstruo);
     pararNoche();
     /* Al elegir caseta (no resumen), no mostrar insignias del turno anterior ni
        la etiqueta «Tú» hasta que haya una caseta seleccionada. */
@@ -3973,8 +4054,14 @@ ${pasosGuia
           }, 800 + i * 2000 + 1600)
         );
       });
+      /* El botón de guardar en el arcón se habilita cuando acaba la animación. */
+      const duracionAnim = (typeof nLadrones !== "undefined" && nLadrones > 0)
+        ? 19500
+        : (800 + (visitaNoche?.length ?? 0) * 2000 + 2000);
+      timersNoche.push(setTimeout(() => { if (nocheCerrar) nocheCerrar.disabled = false; }, duracionAnim));
     } else {
       /* Resultado final sin animación: todas las casetas visitadas. */
+      if (nocheCerrar) nocheCerrar.disabled = false;
       if (nochePunto) nochePunto.hidden = true;
       for (const b of nocheSitios) b.classList.add("visitada");
       if (nochePie) nochePie.hidden = true;
@@ -4051,10 +4138,19 @@ ${pasosGuia
   });
   }
 
+  /* Si hay una recompensa en pantalla, la noche no se abre encima: se cierra
+     cualquier modal de noche fijado y se limpia el estado, para que la
+     recompensa sea la única modal visible. */
+  if (resultado) {
+    nocheAbierta = false;
+    amanecerAbierto = false;
+    document.querySelectorAll("body > [data-noche-modal]").forEach((n) => n.remove());
+  }
+
   /* Una mesa con bots repinta a menudo: si el mapa estaba abierto para elegir
      caseta o el amanecer sigue abierto, se vuelve a abrir en vez de
      desaparecer. */
-  if (nocheAbierta) {
+  if (nocheAbierta && !resultado) {
     /* Si el modal ya está fijado en el body (animación en curso), no se
        reabre: así no se corta ni se reinicia. */
     const yaFijado = !!document.querySelector("body > [data-noche-modal]");
@@ -4640,6 +4736,7 @@ ${pasosGuia
   /* Guardar la recompensa: cierra la pantalla; luego, la segunda sala o el
      Olimpo. La recompensa no saca de la sala por sí sola. */
   contenedor.querySelector("[data-guardar]")?.addEventListener("click", () => {
+    if (autoContinuarTimer) { clearTimeout(autoContinuarTimer); autoContinuarTimer = null; }
     segundaTrasRecompensa = pruebaPendiente;
     pruebaPendiente = null;
     /* Cerrada la recompensa, manda la sala de tu dios: si ya has gastado el
@@ -4653,10 +4750,20 @@ ${pasosGuia
      tener que pulsar «Continuar» entre sala y sala. */
   if (resultado && !privada?.entroHoy) {
     if (autoContinuarTimer) clearTimeout(autoContinuarTimer);
-    autoContinuarTimer = setTimeout(() => {
+    const intentar = () => {
       const btn = contenedor.querySelector("[data-guardar]");
-      if (btn) btn.click();
-    }, 3500);
+      if (!btn) return;
+      /* Si el botón sigue deshabilitado (la animación de la noche no ha
+         acabado), se espera y se vuelve a intentar: así la segunda sala
+         arranca sola en cuanto se puede guardar. */
+      if (btn.disabled) {
+        autoContinuarTimer = setTimeout(intentar, 1000);
+        return;
+      }
+      btn.click();
+      autoContinuarTimer = null;
+    };
+    autoContinuarTimer = setTimeout(intentar, 5000);
   }
 
   if (balanza) montarBalanza(contenedor, balanza, alAccion);
@@ -4697,7 +4804,8 @@ ${pasosGuia
   const tocaAmanecer =
     !!noche &&
     (p.fase ?? "dia") === "dia" &&
-    nocheAnimada !== `dia-${noche.dia}`;
+    nocheAnimada !== `dia-${noche.dia}` &&
+    !resultado;
   if (tocaAmanecer) {
     let vistaYa = false;
     try {
@@ -4711,6 +4819,7 @@ ${pasosGuia
       amanecerAbierto = true;
       nocheAbierta = true;
       setTimeout(() => {
+        if (privada?.ultimoBotin) return;
         verVista("olimpo");
         abrirNoche(true);
       }, 500);

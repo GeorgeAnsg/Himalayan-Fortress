@@ -250,6 +250,8 @@ function vistaPara(sala, usuarioId) {
       console.log(`[mesa ${sala.codigo}] no se pudo componer la vista: ${err?.message ?? err}`);
     }
   }
+  /* La matriz de deducción del jugador, persistida en la mesa. */
+  privada.matriz = sala.datos?.matrices?.[usuarioId] ?? null;
 
   const final = sala.datos.final
     ? {
@@ -669,6 +671,20 @@ io.on("connection", (socket) => {
       },
     };
     difundir(actual);
+    responder(acuse, { ok: true });
+  });
+
+  /* La matriz de deducción del jugador (cuaderno de Einstein): se guarda en la
+     mesa para que sobreviva a un reinicio del servidor o a un deploy. No se
+     difunde: es privada de quien la escribe. */
+  socket.on("matriz", (datos, acuse) => {
+    const actual = mesas.deUsuario(usuario.id);
+    if (!actual) return responder(acuse, { error: "No estás en ninguna madriguera." });
+    actual.datos.matrices = {
+      ...(actual.datos.matrices ?? {}),
+      [usuario.id]: datos && typeof datos === "object" ? datos : {},
+    };
+    mesas.guardar(actual);
     responder(acuse, { ok: true });
   });
 

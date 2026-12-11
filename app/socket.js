@@ -126,6 +126,11 @@ export class Conexion {
   /* Cuántos definitivos lleva tu cuaderno: es lo único del cuaderno que ve la
      mesa, para el ranking. */
   cuaderno(datos) { return this.emitir("cuaderno", datos); }
+  /* La matriz de deducción del jugador: se manda al servidor para que no se
+     pierda entre reinicios o deploys. Sin acuse: no hace falta esperar. */
+  matriz(datos) {
+    try { this.socket?.emit("matriz", datos); } catch { /* sin conexión se reintenta al guardar */ }
+  }
   añadirBot() { return this.emitir("añadir-bot", {}); }
   revancha() { return this.emitir("revancha", {}); }
   salir() { return this.emitir("salir", {}); }

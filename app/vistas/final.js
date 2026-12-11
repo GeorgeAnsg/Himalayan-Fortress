@@ -113,12 +113,12 @@ export function pintar(raiz, { mesa, alRevancha, alSalir }) {
         ${puestos.length === 0 ? `<div class="vacio">No hay resultados guardados.</div>` : ""}
       </div>
 
-      <p class="nota" style="margin-top:14px">
+      ${mesa.juego?.id === "bunker-wars" ? `<p class="nota" style="margin-top:14px">
         Gana el último búnker en pie. Si la partida llega a la luna 25, gana
         quien menos puntos tenga: los puntos son la suma de niveles de los
         monstruos que entraron en tu búnker. Los que caen en la misma ronda
         empatan.
-      </p>
+      </p>` : ""}
 
       <div class="acciones">
         ${mesa.soyAnfitrion

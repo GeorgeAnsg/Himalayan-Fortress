@@ -546,6 +546,7 @@ export class Mesas {
     /* Cada partida empieza con el cuaderno en blanco: el ranking no arrastra
        los definitivos de la anterior. */
     delete sala.datos.cuadernos;
+    delete sala.datos.matrices;
     sala.datos.estado = juego.crear({
       jugadores: jugadores.map(({ id, nombre, avatar, esBot }) => ({ id, nombre, avatar, esBot })),
       semilla: sala.semilla,
@@ -756,6 +757,7 @@ export class Mesas {
     sala.datos.estado = null;
     delete sala.datos.final;
     delete sala.datos.cuadernos;
+    delete sala.datos.matrices;
     for (const j of sala.datos.jugadores) j.listo = false;
     sala.log = [];
     this.anotar(sala, "Vuelta a la madriguera: otra partida.");
