@@ -15,7 +15,7 @@
    Con la app cerrada, el único que puede avisar es el servidor: llega un
    `push` y se pinta la notificación. */
 
-const CACHE_APP = "madrigueras-app-v1";
+const CACHE_APP = "madrigueras-app-v2";
 const CACHE_META = "madrigueras-meta";
 
 const CAPARAZON = [
