@@ -15,7 +15,7 @@
    Con la app cerrada, el único que puede avisar es el servidor: llega un
    `push` y se pinta la notificación. */
 
-const CACHE_APP = "madrigueras-app-v2";
+const CACHE_APP = "madrigueras-app-v9";
 const CACHE_META = "madrigueras-meta";
 
 const CAPARAZON = [
@@ -98,6 +98,10 @@ async function cacheDeArte() {
 /* ── Instalación ───────────────────────────────────────────────────────── */
 
 self.addEventListener("install", (ev) => {
+  /* Se toma el mando en cuanto está instalado: si un service worker viejo
+     se queda activo, la app puede quedarse con un cliente de mesa que no
+     carga (el caso de «no se pudo cargar el cliente de la mesa»). */
+  self.skipWaiting();
   ev.waitUntil((async () => {
     await huellaArte();
     const cache = await caches.open(CACHE_APP);

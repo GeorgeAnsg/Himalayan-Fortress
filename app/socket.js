@@ -32,7 +32,36 @@ export class Conexion {
     /* `io` lo sirve el propio servidor en /socket.io/socket.io.js. */
     const io = window.io;
     if (!io) {
-      this.alError("No se pudo cargar el cliente de la mesa.");
+      /* El cliente de la mesa (socket.io) no está disponible. Se inyecta a
+         mano y se reintenta; si tras varios intentos sigue sin cargar, lo
+         más probable es que un service worker viejo esté sirviendo la página
+         de la app en vez del script. En ese caso se limpia el service worker
+         y se recarga una sola vez para recuperarse. */
+      const SRC = "/socket.io/socket.io.js?v=9";
+      if (!document.querySelector('script[data-socketio="1"]')) {
+        const s = document.createElement("script");
+        s.src = SRC;
+        s.async = false;
+        s.dataset.socketio = "1";
+        s.onerror = () => { this._falloScript = true; };
+        document.head.appendChild(s);
+      }
+      this._reintentando = (this._reintentando || 0) + 1;
+      if (this._reintentando >= 8) {
+        if (!sessionStorage.getItem("madrigueras-recuperado")) {
+          sessionStorage.setItem("madrigueras-recuperado", "1");
+          (async () => {
+            try {
+              const regs = await navigator.serviceWorker?.getRegistrations?.();
+              await Promise.all((regs || []).map((r) => r.unregister()));
+            } catch { /* nada */ }
+            location.reload();
+          })();
+          return null;
+        }
+        this.alError("No se pudo cargar el cliente de la mesa.");
+      }
+      setTimeout(() => { if (!this.socket) this.conectar(); }, 1000);
       return null;
     }
 
