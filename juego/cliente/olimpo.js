@@ -16,6 +16,9 @@ import { generarMatriz } from "../olimpo/matriz.js";
    aleatorio del día. No manda acciones al servidor ni toca la partida. */
 let sandbox = null;
 let pruebasAbierto = false;
+/* Estado privado más reciente, para que los handlers cableados una sola vez
+   (p. ej. el modal de la noche fijado en el body) lean datos actuales. */
+let privadaViva = null;
 /* La pestaña que has elegido a mano. Vive fuera del pintado porque la mesa se
    repinta entera con cada jugada de cualquiera: sin esto, el repintado decidía
    por ti la vista y te devolvía a la sala. */
@@ -473,7 +476,7 @@ const CSS = `
 .ol-prueba p{margin:0 0 12px;font:400 13.5px/1.45 -apple-system,system-ui,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:rgba(242,234,221,.84)}
 .ol-prueba-recompensas{margin:0;padding:0}
 .ol-prueba-recompensas-titulo{margin:0 0 10px;font:500 clamp(10px,1.7vw,14px)/1.3 -apple-system,system-ui,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;letter-spacing:.07em;text-transform:uppercase;color:rgba(242,234,221,.5)}
-.ol-prueba-slots{display:flex;gap:6px;justify-content:center}.ol-prueba-slot{flex:0 0 calc(20% - 4.8px)}
+.ol-prueba-slots{display:flex;gap:6px;justify-content:center;flex-wrap:wrap}.ol-prueba-slot{flex:0 0 calc(25% - 4.5px)}
 .ol-pruebas-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .ol-prueba-card{position:relative;display:flex;flex-direction:column;gap:4px;padding:8px;border-radius:12px;border:1px solid var(--oro-suave);background:var(--panel-ol);color:inherit;font:inherit;text-align:left;cursor:pointer;overflow:hidden}
 .ol-prueba-card:active{transform:scale(.985)}
@@ -514,7 +517,8 @@ const CSS = `
 .ol-rec-slots.ya-vista .ol-rec-bolsa{display:none}
 .ol-rec-slot{position:relative;width:84px;max-width:84px;flex:0 0 auto;aspect-ratio:1/1;border-radius:12px;overflow:hidden;background:#050403;border:1px solid rgba(230,193,105,.24);display:grid;place-items:center}
 .ol-rec-contenido{position:relative;z-index:1;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px;padding:6px;opacity:0;animation:olRecVer .55s calc(.55s + var(--d,0s)) forwards}
-.ol-rec-contenido .ol-escena-ficha,.ol-rec-contenido .ol-escena-circulo{height:34px}
+.ol-rec-contenido .ol-escena-ficha{height:72px;width:72px;border:0;border-radius:0;background:none}
+.ol-rec-contenido .ol-escena-circulo{height:34px}
 /* Cajas y llaves: la pieza ocupa el cuadrado entero. */
 .ol-rec-contenido.con-fichas{position:absolute;inset:0;padding:0;gap:0;align-items:center;justify-content:center}
 .ol-rec-contenido.con-fichas .ol-escena-ficha{flex:1 1 0;height:100%;min-width:0;aspect-ratio:auto;display:grid;place-items:center;border:0;border-radius:0;background:none}
@@ -578,9 +582,14 @@ const CSS = `
 .ol-marca{position:absolute;top:-3px;bottom:-3px;width:3px;margin-left:-1.5px}
 .ol-marca img{position:absolute;bottom:3px;left:50%;transform:translateX(-50%);height:65px;width:auto;pointer-events:none;filter:drop-shadow(0 2px 5px rgba(0,0,0,.55))}
 .ol-parar{align-self:flex-start;padding:12px 22px;border-radius:8px;border:0;background:#b28a4e url("/app/juegos/olimpo/img/ui/button.png") center / 100% 100% no-repeat;color:#000;font:700 14px/1 ui-sans-serif,system-ui,sans-serif;text-shadow:0 1px 0 rgba(255,243,208,.3);cursor:pointer}
+.ol-parar-m{align-self:flex-start;padding:6px 10px;border-radius:8px;border:0;background:#b28a4e url("/app/juegos/olimpo/img/ui/m-button.png") center / 100% 100% no-repeat;color:#000;font:700 11px/1 ui-sans-serif,system-ui,sans-serif;text-shadow:0 1px 0 rgba(255,243,208,.3);cursor:pointer}
 /* Botón a pantalla completa del juego: 50 px de alto, texto negro sobre la
    chapa. Es el patrón fijo para los botones anchos de la plataforma. */
 .ol-llevar{align-self:stretch;display:flex;align-items:center;justify-content:center;width:100%;min-height:76px;margin-top:0;padding:0 18px;font:700 16px/1.2 ui-serif,Georgia,serif;letter-spacing:0;text-align:center;text-shadow:none}
+/* R57–R61: salir del Olimpo, debajo del botón de realizar pruebas. */
+.ol-salida{display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:12px}
+.ol-salida .ol-parar{align-self:stretch;width:100%;min-height:52px;font-size:15px}
+.ol-salida .ol-nota{margin:0;text-align:center}
 .ol-parar:disabled{opacity:.5;cursor:default}
 .ol-cosa{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:10px;border:1px solid rgba(242,234,221,.1);background:var(--panel-ol);font-size:12.5px}
 .ol-cosa .punto{width:11px;height:11px;border-radius:3px;flex:0 0 auto}
@@ -798,7 +807,7 @@ const CSS = `
 .ol-sala-figura .ol-escena-prueba-tag{color:rgba(255,252,245,.95);background:rgba(0,0,0,.7);text-shadow:0 1px 2px rgba(0,0,0,.65)}
 /* Los que están en la sala, encima de la lámina: dos columnas pegadas a los
    lados, apiladas hacia arriba y alternando izquierda-derecha. */
-.ol-sala-slots{position:absolute;inset:0;z-index:3;pointer-events:none}
+.ol-sala-slots{position:absolute;inset:0;z-index:6;pointer-events:none}
 .ol-sala-slot{position:absolute;width:86px;display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 4px;border-radius:12px;border:.5px solid rgba(230,193,105,.4);background:rgba(12,9,7,.62);backdrop-filter:blur(3px);min-width:0;box-sizing:border-box}
 .ol-sala-slot.izq{left:10px}
 .ol-sala-slot.der{right:10px}
@@ -883,7 +892,7 @@ const CSS = `
 /* El aviso de turno: lo primero del día y hay que cerrarlo. */
 .ol-turno-modal{--oro:#e6c169;--oro-suave:rgba(230,193,105,.35);position:fixed;inset:0;z-index:220;display:grid;place-items:center;padding:24px 16px;background:radial-gradient(circle at 50% 28%,rgba(230,193,105,.16),transparent 62%),rgba(6,5,4,.9)}
 .ol-turno-modal[hidden]{display:none}
-.ol-turno-caja{width:100%;max-width:360px;padding:22px 18px 18px;border-radius:16px;border:1px solid var(--oro-suave);background:linear-gradient(170deg,#241e17,#141110);box-shadow:0 24px 60px rgba(0,0,0,.72);text-align:center}
+.ol-turno-caja{width:100%;max-width:360px;max-height:calc(100dvh - 48px);overflow:auto;padding:22px 18px 18px;border-radius:16px;border:1px solid var(--oro-suave);background:linear-gradient(170deg,#241e17,#141110);box-shadow:0 24px 60px rgba(0,0,0,.72);text-align:center}
 .ol-turno-kicker{margin:0 0 6px;font:600 9px/1 -apple-system,system-ui,"Segoe UI",Roboto,Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:rgba(242,234,221,.55)}
 .ol-turno-tit{margin:0 0 14px;font:600 26px/1.05 ui-serif,Georgia,serif;color:var(--oro)}
 .ol-turno-pasos{display:flex;flex-direction:column;gap:8px;margin:0 0 16px;padding:0;list-style:none;text-align:left}
@@ -891,11 +900,27 @@ const CSS = `
 .ol-turno-pasos b{flex:0 0 auto;display:grid;place-items:center;width:18px;height:18px;margin-top:1px;border-radius:50%;border:1px solid var(--oro-suave);color:var(--oro);font:700 9px/1 -apple-system,system-ui,"Segoe UI",Roboto,Arial,sans-serif}
 .ol-turno-empezar{width:100%;height:48px}
 /* La guía del turno: las dos salas, la sala del dios y la noche. */
-.ol-guia{display:flex;gap:5px;margin:0}
-.ol-guia-paso{flex:1;display:flex;align-items:center;justify-content:center;gap:5px;padding:8px 4px;border-radius:9px;border:1px solid rgba(242,234,221,.14);background:rgba(255,255,255,.02);color:rgba(242,234,221,.5);font:600 9px/1.12 -apple-system,system-ui,"Segoe UI",Roboto,Arial,sans-serif;letter-spacing:.05em;text-transform:uppercase;text-align:center}
+.ol-guia{display:flex;gap:5px;margin:0;width:100%}
+.ol-guia:not(.ol-guia-fases) .ol-guia-paso{flex:1 1 0;min-width:0}
+.ol-guia-paso{flex:0 1 auto;display:flex;align-items:center;justify-content:center;gap:5px;padding:8px 10px;border-radius:9px;border:1px solid rgba(242,234,221,.14);background:rgba(255,255,255,.02);color:rgba(242,234,221,.5);font:600 9px/1.12 -apple-system,system-ui,"Segoe UI",Roboto,Arial,sans-serif;letter-spacing:.05em;text-transform:uppercase;text-align:center}
+.ol-guia-paso-txt{display:flex;flex-direction:column;align-items:center;gap:2px;line-height:1.05}
+.ol-guia-paso-sub{font:500 8px/1.05 -apple-system,system-ui,"Segoe UI",Roboto,Arial,sans-serif;letter-spacing:.04em;opacity:.85;text-transform:none}
 .ol-guia-paso i{display:grid;place-items:center;flex:0 0 auto;width:14px;height:14px;border-radius:50%;border:1px solid currentColor;font:700 8px/1 -apple-system,system-ui,"Segoe UI",Roboto,Arial,sans-serif;font-style:normal}
 .ol-guia-paso.hecho{color:rgba(230,193,105,.62);border-color:rgba(230,193,105,.26)}
+.ol-guia-paso.hecho i{background:rgba(230,193,105,.18);border-color:rgba(230,193,105,.7);color:#e6c169}
 .ol-guia-paso.ahora{color:#16120e;background:linear-gradient(135deg,#c39a52,#e6c169);border-color:transparent;box-shadow:0 0 12px rgba(230,193,105,.22)}
+/* Stepper de arriba: 3 fases ancho completo. */
+.ol-guia-fases{width:100%}
+.ol-guia-fases .ol-guia-paso:nth-child(1){flex:1 1 0;min-width:0;padding:10px 6px}
+.ol-guia-fases .ol-guia-paso:nth-child(2){flex:2 1 0;min-width:0;padding:10px 6px}
+.ol-guia-fases .ol-guia-paso:nth-child(3){flex:1 1 0;min-width:0;padding:10px 6px}
+.ol-guia-fases .ol-guia-paso{justify-content:center;gap:8px;text-align:left}
+.ol-guia-fases .ol-guia-paso-txt{align-items:flex-start;text-align:left}
+.ol-guia-fases .ol-guia-paso-txt{font-size:10px}
+.ol-guia-fases .ol-guia-paso-sub{font-size:9px}
+.ol-guia-compacta .ol-guia-paso{padding:5px 7px;font-size:8px;gap:4px}
+.ol-guia-compacta .ol-guia-paso i{width:12px;height:12px;font-size:7px}
+.ol-guia-compacta .ol-guia-paso-sub{font-size:7px}
 /* La noche va en su sitio, debajo del cuadro de la sala. */
 .ol [data-noche-abrir]{margin-top:4px}
 .ol-sala-slot-estado.listo{color:#7bbf7b}
@@ -925,6 +950,7 @@ const CSS = `
 .ol-pista-origen.cofre{color:var(--laton);border-color:rgba(195,154,82,.3);background:rgba(195,154,82,.07)}
 .ol-pista-origen.sala{color:#7bbf7b;border-color:rgba(123,191,123,.3);background:rgba(123,191,123,.07)}
 .ol-pista-origen.padre{color:var(--oro);border-color:rgba(230,193,105,.4);background:rgba(230,193,105,.1)}
+.ol-pista-origen.recompensas{color:#8fc7e8;border-color:rgba(143,199,232,.35);background:rgba(143,199,232,.08)}
 .ol-pista-filtros{display:flex;gap:5px;flex-wrap:wrap}
 .ol-pista-filtro{padding:5px 11px;border-radius:999px;border:1px solid rgba(242,234,221,.18);background:none;color:rgba(242,234,221,.5);font:600 9.5px/1 ui-sans-serif,system-ui,sans-serif;letter-spacing:.04em;cursor:pointer;transition:color .15s,border-color .15s,background .15s}
 .ol-pista-filtro.on{border-color:var(--laton);background:rgba(195,154,82,.12);color:var(--oro)}
@@ -980,6 +1006,8 @@ const CSS = `
 .ol-sospecha-veredicto{font:600 8px/1 ui-sans-serif,system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:transparent;text-align:center;min-height:8px}
 .ol-sospecha.miente .ol-sospecha-veredicto{color:#c0392b}
 .ol-sospecha.verdad .ol-sospecha-veredicto{color:var(--oro)}
+/* Aviso dentro del slot: la apuesta de ese semidiós ya está hecha hoy. */
+.ol-sospecha-hecha{position:absolute;right:0;top:0;font:600 8px/1.15 ui-sans-serif,system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:rgba(230,193,105,.8);text-align:right;white-space:nowrap}
 .ol-sospecha-titulo{font:600 10px/1 ui-sans-serif,system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:rgba(242,234,221,.45);display:block;text-align:center}
 .ol-sospecha-insignias{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));column-gap:0;row-gap:7px;border-left:1px solid rgba(242,234,221,.12);padding-left:6px;align-content:start}
 .ol-sospecha-ins{display:flex;flex-direction:column;align-items:center;gap:3px;padding:0 3.5px;border:0;background:none;cursor:pointer}
@@ -1273,7 +1301,7 @@ function describirRobo(robado) {
   return "nada";
 }
 
-function planoHTML(plano, { interactivo = false, escondite = null, visita = [], publicas = [], accionDe } = {}) {
+function planoHTML(plano, { interactivo = false, escondite = null, visita = [], publicas = [], accionDe, bloqueado = false } = {}) {
   if (!plano?.casetas?.length) return "";
   const patio = plano.patio ?? [];
   const c0 = Math.min(...patio.map((p) => p.col));
@@ -1294,7 +1322,7 @@ function planoHTML(plano, { interactivo = false, escondite = null, visita = [], 
       if (publicas.includes(c.id)) clases.push("a-la-vista");
       return `<button class="${clases.join(" ")}" type="button" data-caseta="${esc(c.id)}" style="grid-column:${c.col + 1};grid-row:${c.fila + 1}" aria-label="${esc(
         interactivo ? `Dormir en ${c.nombre}` : c.nombre
-      )}" ${interactivo && accion ? "" : "disabled"}>
+      )}" ${interactivo && accion && !bloqueado ? "" : "disabled"}>
         <span>${esc(c.nombre)}</span>
         ${visita.includes(c.id) ? `<span class="ol-caseta-ojo">el monstruo</span>` : ""}
         ${publicas.includes(c.id) ? `<span class="ol-caseta-ojo">a la vista</span>` : ""}
@@ -2115,10 +2143,22 @@ export function pintar(contenedor, { publica, privada: privadaOriginal, jugadore
     manejarSandbox(a);
   };
   const privada = sandbox ? { ...privadaOriginal, ...datosSandbox() } : privadaOriginal;
+  privadaViva = privada;
+  if (privada?.sospechas) sospechas = { ...privada.sospechas, ...sospechas };
   /* Pista según turno: Shadow of the Hydra si te toca, Harp and Aulos si no. */
   actualizarPistaOl(privada?.teToca ?? (publica?.turno === tu));
   const salas = p.salas ?? [];
   const semidioses = p.jugadores ?? [];
+  const totalSospechas = privada?.totalSospechas ?? Math.max(0, semidioses.length - 1);
+  const aciertosSospechas = privada?.aciertosSospechas ?? 0;
+  /* Los premios van siempre en los tres últimos circuitos: con 5 semidioses
+     son el 3.º, el 4.º y el 5.º; con 8, el 6.º, el 7.º y el 8.º. */
+  const tercioSospechas = Math.max(1, totalSospechas - 2);
+  const dosTerciosSospechas = Math.max(tercioSospechas, totalSospechas - 1);
+  const otrosSospechas = semidioses.filter((j) => j.id !== tu);
+  /* Cada semidiós solo acepta un toque de insignia al día. */
+  const sospechasHechas = privada?.sospechasHechas ?? {};
+  const hechaHoy = (id) => sospechasHechas[id] === p.dia;
   const secciones = p.secciones ?? [];
   /* La crónica del día y el nombre griego con el que te ve la mesa. */
   const cronica = p.cronica ?? [];
@@ -2206,7 +2246,7 @@ export function pintar(contenedor, { publica, privada: privadaOriginal, jugadore
   const noche = p.noche ?? null;
   const miNoche = privada?.noche ?? null;
   const miCaseta = privada?.escondite ?? null;
-  const faroles = acciones.filter((a) => a.tipo === "farol");
+  const faroles = [...acciones.filter((a) => a.tipo === "farol"), ...acciones.filter((a) => a.tipo === "cambiar_farol")];
   /* La insignia del padre va en el centro y las demás casas se abren a los
      lados: primero izquierda y derecha, luego los extremos. */
   const filaInsignias = (propia, todos) => {
@@ -2259,6 +2299,7 @@ export function pintar(contenedor, { publica, privada: privadaOriginal, jugadore
   const cerradas = salas.length - libres;
   const reto = privada?.reto ?? null;
   const saqueo = privada?.saqueo ?? null;
+  const hiloBloqueado = privada?.hiloBloqueado ?? null;
   const balanza = privada?.balanza ?? null;
   const escapada = privada?.escapada ?? null;
   const eco = privada?.eco ?? null;
@@ -2272,7 +2313,7 @@ export function pintar(contenedor, { publica, privada: privadaOriginal, jugadore
   const diosActivo = dios ?? diosRegalo;
   /* Dentro de una sala el menú se apaga salvo la bolsa: solo se sale de la
      sala registrando, parando el pulso o eligiendo montón. */
-  const enSala = !!(reto || saqueo || balanza || escapada || eco || peso || diosActivo || sandbox?.tipo === "hilo");
+  const enSala = !!(reto || saqueo || balanza || escapada || eco || peso || diosActivo || sandbox?.tipo === "hilo" || hiloBloqueado);
 
   /* La guía del turno: las dos salas, la sala del dios y la noche. Es el hilo
      del día, para no tener que recordar en qué punto estás. */
@@ -2296,38 +2337,102 @@ export function pintar(contenedor, { publica, privada: privadaOriginal, jugadore
       j.insignia &&
       String(j.insignia).toLowerCase() === String(insigniaActual ?? "").toLowerCase()
   );
+  /* Crónica pública de esta casa y avisos privados de este jugador. */
+  const cronicaCasaPanteon = (p.cronicaPanteon ?? []).filter((e) => !insigniaActual || e.dios === insigniaActual).slice(-40);
+  const diasCronicaPanteon = [...new Set(cronicaCasaPanteon.map((e) => e.dia))].sort((a, b) => b - a).slice(0, 3);
+  const avisosRecientes = (privada?.avisos ?? []).slice(-5);
   /* Guía unificada del turno: los mismos pasos en el Olimpo y en la sala,
      personalizados por insignia (tope de salas) y por rol (el farsante roba).
      Las fogatas añaden su propio paso: roja → cambiar insignia; verde → regalo. */
   const mostrarGuia = p.turno === tu || enEscondite || enFarol;
-  const pasosGuia = [];
-  pasosGuia.push({ etiqueta: `Salas ${entradasHoy}/${topeSalas}`, hecho: !!privada?.entroHoy, ahora: !privada?.entroHoy });
-  pasosGuia.push({ etiqueta: "Sala del dios", hecho: !!casetaNoche, ahora: !!privada?.entroHoy && !casetaNoche });
+  /* Panteón y fogata se unifican en un solo slot: "Panteón:" arriba y la
+     fogata que toque (roja o verde) debajo. */
+  const fogatasPanteon = [];
+  if (privada?.fogataRoja) fogatasPanteon.push("fogata roja");
+  if (privada?.fogataVerde) fogatasPanteon.push("fogata verde");
+  const panteonHecho = !!casetaNoche
+    && (!privada?.fogataRoja || !privada?.fogataRojaObligado || !!privada?.cambioInsigniaPendiente)
+    && (!privada?.fogataVerde || !!privada?.regaloVerde);
+  const panteonAhora = (!!privada?.entroHoy && !casetaNoche)
+    || (casetaNoche && !!privada?.fogataRojaObligado && !privada?.cambioInsigniaPendiente)
+    || (casetaNoche && !!privada?.fogataVerde && !privada?.regaloVerde);
+  const nocheAhora = (!!casetaNoche || (privada?.insigniaFalsa && !hayGenteEnSala)) && !milCaseta && panteonHecho;
+  /* Lista de acciones del panteón para el subtexto del paso "Panteón". */
+  const accionesPanteon = [];
+  if (privada?.fogataRojaObligado) accionesPanteon.push("Cambio insignia");
   if (privada?.fogataVerde) {
-    pasosGuia.push({ etiqueta: "Regalo", hecho: !!privada?.regaloVerde, ahora: !!casetaNoche && !privada?.regaloVerde });
+    const esHijoVerde = String(privada?.insignia ?? "").toLowerCase() === String(insigniaActual ?? "").toLowerCase();
+    if (esHijoVerde) accionesPanteon.push("Regalo");
   }
-  if (privada?.fogataAzul) {
-    const esHijoAzul = String(privada?.insignia ?? "").toLowerCase() === String(privada?.fogataAzulDios ?? "").toLowerCase();
-    pasosGuia.push({ etiqueta: "Fogata azul", hecho: esHijoAzul, ahora: false });
+  if (privada?.insigniaFalsa && hayGenteEnSala) accionesPanteon.push("Robo");
+  const acusPendientesGuia = privada?.acusacionesPendientes ?? [];
+  if (acusPendientesGuia.length) accionesPanteon.push("Acusación");
+  /* Título del paso Panteón: "PANTEÓN · FOGATA ROJA/VERDE" en color. */
+  const partesTituloPanteon = ["PANTEÓN"];
+  if (privada?.fogataRoja) partesTituloPanteon.push(`<span style="color:#e77a5a">FOGATA ROJA</span>`);
+  if (privada?.fogataVerde) partesTituloPanteon.push(`<span style="color:#40c9a2">FOGATA VERDE</span>`);
+  if (privada?.fogataAzul) partesTituloPanteon.push(`<span style="color:#6cf">FOGATA AZUL</span>`);
+  if (!privada?.fogataRoja && !privada?.fogataVerde && !privada?.fogataAzul) {
+    partesTituloPanteon.push(`<span style="color:#e6c169">FOGATA AMARILLA</span>`);
   }
-  if (privada?.insigniaFalsa && hayGenteEnSala) {
-    pasosGuia.push({ etiqueta: "A quién robo", hecho: marcados > 0, ahora: !!casetaNoche && !marcados });
-  }
-  const acusPendientes = privada?.acusacionesPendientes ?? [];
-  if (acusPendientes.length) {
-    pasosGuia.push({ etiqueta: "Votar acusación", hecho: false, ahora: true });
-  }
-  pasosGuia.push({ etiqueta: "Noche", hecho: !!milCaseta, ahora: (!!casetaNoche || (privada?.insigniaFalsa && !hayGenteEnSala)) && !milCaseta });
+  const tituloPanteon = partesTituloPanteon.join(" · ");
+  /* Stepper de arriba: 3 fases ancho completo: Olimpo, Panteón, Noche. */
+  const pasosGuia = [
+    { etiqueta: "OLIMPO", sub: `Pruebas ${entradasHoy}/${topeSalas}`, hecho: !!privada?.entroHoy, ahora: !privada?.entroHoy },
+    { etiqueta: `<span style="white-space:nowrap">${tituloPanteon}</span>`, sub: accionesPanteon.join(", "), hecho: panteonHecho, ahora: panteonAhora },
+    { etiqueta: "NOCHE", sub: "Casetas", hecho: !!milCaseta, ahora: nocheAhora },
+  ];
   const guia = mostrarGuia
-    ? `<div class="ol-guia" role="group" aria-label="El día de hoy">
+    ? `<div class="ol-guia ol-guia-fases" role="group" aria-label="El día de hoy">
 ${pasosGuia
   .map((paso, i) => {
     const cls = paso.hecho ? "hecho" : paso.ahora ? "ahora" : "";
     const icono = paso.hecho ? "✓" : String(i + 1);
-    return `    <span class="ol-guia-paso ${cls}"><i>${icono}</i>${esc(paso.etiqueta)}</span>`;
+    return `    <span class="ol-guia-paso ${cls}"><i>${icono}</i><span class="ol-guia-paso-txt">${paso.etiqueta}${paso.sub ? `<span class="ol-guia-paso-sub">${esc(paso.sub)}</span>` : ""}</span></span>`;
   })
   .join("\n")}
   </div>`
+    : "";
+
+  /* Stepper de acciones del panteón: guía por los pasos obligatorios que hay
+     que hacer dentro de la sala (cambiar insignia, recoger regalo, robar,
+     votar acusación, pasar la noche). Solo se muestra en la sala. */
+  const pasosAcciones = [];
+  if (privada?.fogataRojaObligado) {
+    pasosAcciones.push({ etiqueta: "Cambiar insignia", hecho: !!privada?.cambioInsigniaPendiente, ahora: !privada?.cambioInsigniaPendiente });
+  }
+  if (privada?.fogataVerde) {
+    const esHijoVerde = String(privada?.insignia ?? "").toLowerCase() === String(insigniaActual ?? "").toLowerCase();
+    if (esHijoVerde) {
+      pasosAcciones.push({ etiqueta: "Recoger regalo", hecho: !!privada?.regaloVerde, ahora: !privada?.regaloVerde });
+    }
+  }
+  if (privada?.insigniaFalsa && hayGenteEnSala) {
+    pasosAcciones.push({ etiqueta: "A quién robo", hecho: marcados > 0, ahora: !!casetaNoche && !marcados });
+  }
+  if (hayGenteEnSala) {
+    pasosAcciones.push({ etiqueta: "Entre hermanos", hecho: !!privada?.acusacionHoy, ahora: false });
+  }
+  const acusPendientesAcc = privada?.acusacionesPendientes ?? [];
+  if (acusPendientesAcc.length) {
+    pasosAcciones.push({ etiqueta: "Votar acusación", hecho: false, ahora: false });
+  }
+  /* El paso activo es el primer paso no hecho (secuencial). */
+  const primerNoHecho = pasosAcciones.findIndex((p) => !p.hecho);
+  if (primerNoHecho >= 0) pasosAcciones[primerNoHecho].ahora = true;
+  const todosHechos = pasosAcciones.length > 0 && pasosAcciones.every((p) => p.hecho);
+     const guiaAcciones = enEscondite && !!privada?.entroHoy && pasosAcciones.length
+    ? (todosHechos
+        ? `<div class="ol-guia ol-guia-compacta" role="group" aria-label="Acciones del panteón"><span class="ol-guia-paso ahora"><i>✓</i><span class="ol-guia-paso-txt">Todo listo</span></span></div>`
+        : `<div class="ol-guia ol-guia-compacta" role="group" aria-label="Acciones del panteón">
+${pasosAcciones
+  .map((paso, i) => {
+    const cls = paso.hecho ? "hecho" : paso.ahora ? "ahora" : "";
+    const icono = paso.hecho ? "✓" : String(i + 1);
+    return `    <span class="ol-guia-paso ${cls}"><i>${icono}</i><span class="ol-guia-paso-txt">${esc(paso.etiqueta)}</span></span>`;
+  })
+  .join("\n")}
+  </div>`)
     : "";
 
   /* La estancia es una página aparte: su cuadro al fondo y las piezas encima,
@@ -2360,7 +2465,7 @@ ${pasosGuia
   };
   /* Al cerrar la prueba la sala sigue detrás del modal de la recompensa. */
   const estancia =
-    saqueo ?? balanza ?? reto ?? escapada ?? eco ?? peso ?? diosActivo ?? (sandbox?.tipo === "hilo" ? { sala: sandbox.sala, nombre: sandbox.nombre } : null) ?? (resultado ? { sala: resultado.sala, nombre: resultado.nombre } : null);
+    saqueo ?? balanza ?? reto ?? escapada ?? eco ?? peso ?? diosActivo ?? (sandbox?.tipo === "hilo" ? { sala: sandbox.sala, nombre: sandbox.nombre } : null) ?? (hiloBloqueado ? hiloBloqueado : null) ?? (resultado ? { sala: resultado.sala, nombre: resultado.nombre } : null);
   /* Qué cuerpo de la sala se está mirando: el del banco de pruebas si se está
      probando desde ahí y, si no, el de la prueba abierta de verdad (ataque,
      laberinto o eco). El Tártaro y Delfos entran por ataque, no por el banco. */
@@ -2582,7 +2687,7 @@ ${pasosGuia
     if (c.tipo === "padre") {
       return `recibió la visita de su padre.`;
     }
-    const verbo = c.jugadorId === tu ? "has entrado en" : "entró en";
+    const verbo = c.jugadorId === tu ? "has sentado en" : "entró en";
     return `${verbo} ${c.salaNombre ?? "una sala"}.`;
   };
 
@@ -2751,7 +2856,7 @@ ${pasosGuia
      cada una se lleva una cosa. Primero marca a quién y después elige caseta. */
   const robos = acciones.filter((a) => a.tipo === "robar");
   const yaRobo = privada?.robo ?? [];
-  const acusarDisponible = acciones.some((a) => a.tipo === "acusar_impostor");
+  const acusarDisponible = acciones.some((a) => a.tipo === "acusar_impostor" || a.tipo === "acusar_directo");
   const papiroHTML = !PAPIRO_VISIBLE
     ? ""
     : `<section class="ol-carta">
@@ -2791,6 +2896,7 @@ ${pasosGuia
               /* R122: la caseta del farsante se ve desde el primer momento. */
               publicas: semidioses.filter((j) => j.caseta).map((j) => j.caseta),
               accionDe: accionCaseta,
+              bloqueado: !!(privada?.fogataRojaObligado && !privada?.cambioInsigniaPendiente),
             })
           : ""}
 
@@ -3001,7 +3107,7 @@ ${pasosGuia
         </section>`
           : ""}
 
-        ${sandbox?.tipo === "hilo"
+        ${sandbox?.tipo === "hilo" || hiloBloqueado
           ? `<section class="ol-prueba">
           <div class="ol-prueba-recompensas">
             <h3 class="ol-prueba-recompensas-titulo">Posibles recompensas</h3>
@@ -3053,7 +3159,7 @@ ${pasosGuia
         ${guia}
         <figure class="ol-estancias">
           <img src="/app/juegos/olimpo/img/estancias/olimpo-mapa.webp?v=1" alt="El Olimpo: las doce salas repartidas en tres plantas" width="887" height="887" />
-          <figcaption class="ol-escena-titulo ol-mapa-titulo">Las 12 salas del Olimpo</figcaption>
+          <figcaption class="ol-escena-titulo ol-mapa-titulo">Las doce pruebas del Olimpo</figcaption>
           ${salas
             .map((s, i) => {
               const p = PUERTAS_MAPA[i] ?? { x: 50, y: 50 };
@@ -3136,21 +3242,12 @@ ${pasosGuia
         </div>
         ${papiroHTML}
         ${p.turno === tu ? `<button class="ol-parar ol-llevar" type="button" data-comenzar disabled>Realizar pruebas</button>` : ""}
-        ${(() => {
-          const semilla = p.semilla;
-          if (!semilla) return "";
-          const m = generarMatriz(semilla);
-          let ok = true;
-          for (const { clave } of m.categorias) {
-            for (let i = 0; i < m.altares.length; i++) {
-              const key = `${i}:${clave}`;
-              const val = matrizDeduccion[key] ?? null;
-              if (val !== m.columnas[i][clave]) { ok = false; break; }
-            }
-            if (!ok) break;
-          }
-          return ok ? `<button class="ol-parar ol-llevar" type="button" data-salir-olimpo>Salir del Olimpo</button>` : "";
-        })()}
+        ${p.turno === tu
+          ? `<div class="ol-salida">
+              <button class="ol-parar" type="button" data-salir-olimpo${privada?.salidaOlimpo?.puede ? "" : " disabled"}>Salir del Olimpo</button>
+              <p class="ol-nota">${esc(privada?.salidaOlimpo?.puede ? "Si tus altares no cuadran, no podrás volver a probar en dos días." : (privada?.salidaOlimpo?.motivo ?? "Ahora no puedes salir del Olimpo."))}</p>
+            </div>`
+          : ""}
         <section class="ol-cronica">
           <h3 class="ol-h3 ol-centrado ol-h3-pistas">Aprendizaje del Olimpo</h3>
           ${diasCronica.length
@@ -3162,7 +3259,7 @@ ${pasosGuia
                   <ul class="ol-cronica-lista">${lista
                     .map((c) => `<li>
                       ${c.insignia ? `<span class="ol-cronica-ins"><img src="${insigniaDe(c.insignia)}" alt="" width="64" height="64" /></span>` : ""}
-                      <span class="ol-cronica-texto"><b class="${c.jugadorId === tu ? "ol-cronica-tu" : ""}">${esc(c.jugadorId === tu ? "tú" : (c.nombre ?? "alguien"))}</b> ${esc(textoVisita(c))}</span>
+                      <span class="ol-cronica-texto">${c.jugadorId === tu ? "" : `<b class="${c.jugadorId === tu ? "ol-cronica-tu" : ""}">${esc(c.jugadorId === tu ? "tú" : (c.nombre ?? "alguien"))}</b> `}${esc(textoVisita(c))}</span>
                       ${(() => {
                         const r = c.recompensas;
                         if (!r) return "";
@@ -3176,32 +3273,26 @@ ${pasosGuia
                           ...(r.llaves ?? []).map((n) => ({ tipo: "llave", n, tomado: llavesTomadas.has(n) })),
                           ...(r.objetos ?? []).map((o) => ({ tipo: "objeto", n: o, tomado: objetosTomados.has(o) })),
                         ];
+                        if ((r.dracmas ?? 0) > 0) cuadrados.push({ tipo: "dracma", n: r.dracmas, tomado: (c.botin?.dracmas ?? 0) > 0 });
                         if (!cuadrados.length) return "";
-                        return `<div class="ol-cronica-recompensas ol-cronica-recompensas-grande"><span class="ol-cronica-recompensas-tit">Había:</span>${cuadrados
+                        return `<div class="ol-cronica-recompensas ol-cronica-recompensas-grande">${cuadrados
                           .map(({ tipo, n, tomado }) => {
                             const src = tipo === "objeto"
                               ? `/app/juegos/olimpo/img/objetos/${esc(n)}.webp`
-                              : `/app/juegos/olimpo/img/cofres-y-llaves/${tipo}-${file(n)}.webp`;
-                            const alt = tipo === "objeto" ? esc(n) : `${tipo} ${n}`;
+                              : tipo === "dracma"
+                                ? `/app/juegos/olimpo/img/iconos/dracma.png`
+                                : `/app/juegos/olimpo/img/cofres-y-llaves/${tipo}-${file(n)}.webp`;
+                            const alt = tipo === "objeto" ? esc(n) : tipo === "dracma" ? "dracma" : `${tipo} ${n}`;
                             const num = tipo === "objeto" ? "" : `<span class="ol-inv-slot-num ol-inv-slot-num-esq">${n}</span>`;
-                            return `<div class="ol-rec-slot${tomado ? " conseguido" : ""}"><span class="ol-rec-contenido con-fichas"><img class="ol-escena-ficha" src="${src}" alt="${alt}" /></span>${tomado ? `<span class="ol-conseguido-etiq">conseguido</span>` : ""}${num}</div>`;
+                            return `<div class="ol-rec-slot${tomado ? " conseguido" : ""}" style="width:67px;max-width:67px;"><span class="ol-rec-contenido con-fichas"><img class="ol-escena-ficha" src="${src}" alt="${alt}" /></span>${tomado ? `<span class="ol-conseguido-etiq">conseguido</span>` : ""}${num}</div>`;
                           })
-                          .join("")}${(r.dracmas ?? 0) > 0 ? `<span class="ol-cronica-dracmas">${Array(r.dracmas).fill(`<img src="/app/juegos/olimpo/img/iconos/dracma.png" alt="dracma" width="18" height="18" loading="lazy" />`).join("")}</span>` : ""}</div>`;
+                          .join("")}</div>`;
                       })()}
-                      ${(c.botin?.cofres ?? []).length || (c.botin?.llaves ?? []).length || (c.botin?.dracmas ?? 0) || (c.botin?.objetos ?? []).length
-                        ? `<span class="ol-cronica-piezas"><span class="ol-cronica-recompensas-tit">Te llevaste:</span>${(c.botin.cofres ?? [])
-                            .map((n) => `<img src="/app/juegos/olimpo/img/cofres-y-llaves/cofre-${file(n)}.webp" alt="caja ${n}" width="20" height="20" loading="lazy" />`)
-                            .join("")}${(c.botin.llaves ?? [])
-                            .map((n) => `<img src="/app/juegos/olimpo/img/cofres-y-llaves/llave-${file(n)}.webp" alt="llave ${n}" width="20" height="20" loading="lazy" />`)
-                            .join("")}${(c.botin?.dracmas ?? 0) > 0 ? `<img src="/app/juegos/olimpo/img/iconos/dracma.png" alt="dracma" width="18" height="18" loading="lazy" />` : ""}${(c.botin.objetos ?? [])
-                            .map((o) => `<img src="/app/juegos/olimpo/img/objetos/${esc(o)}.webp" alt="${esc(o)}" width="20" height="20" loading="lazy" />`)
-                            .join("")}</span>`
-                        : `<span class="ol-cronica-piezas"><span class="ol-cronica-recompensas-tit">No encontraste nada.</span></span>`}
                     </li>`)
                     .join("")}</ul>
                 </div>`)
                 .join("")
-            : `<p class="ol-vacio">Todavía no has entrado en ninguna sala.</p>`}
+            : `<p class="ol-vacio ol-centrado">Todavía no has entrado en ninguna sala.</p>`}
         </section>
       </section></div>`}
 
@@ -3209,10 +3300,10 @@ ${pasosGuia
         ${guia}
         <figure class="ol-sala-figura">
           ${salaDeInsignia
-            ? `<img class="ol-sala-fondo" src="/app/juegos/olimpo/img/salas/${salaDeInsignia}.webp" alt="Sala de los hijos de ${esc(insigniaActual)}" width="887" height="887" />
+            ? `<img class="ol-sala-fondo" src="/app/juegos/olimpo/img/salas/${salaDeInsignia}.webp" alt="Panteón de los hijos de ${esc(insigniaActual)}" width="887" height="887" />
                <img class="ol-sala-llama" src="/app/juegos/olimpo/img/salas/llamas/${LLAMA_SALA}.png" alt="" width="84" height="234" />`
             : ""}
-          <figcaption class="ol-escena-titulo">${insigniaActual ? `Sala de los hijos de ${esc(insigniaActual)}` : "Sala del Dios"}</figcaption>
+          <figcaption class="ol-escena-titulo">${insigniaActual ? `Panteón de los hijos de ${esc(insigniaActual)}` : "Panteón"}</figcaption>
           <span class="ol-escena-prueba-tag" style="${LLAMA_SALA === 'llama-verde' ? 'color:#e6c169;' : ''}">${esc(FOGATA_ETIQUETA_SALA[LLAMA_SALA] ?? "fogata")}</span>
           ${enLaSala.length
             ? `<div class="ol-sala-slots">${enLaSala
@@ -3223,7 +3314,7 @@ ${pasosGuia
                   const acusable = acusarDisponible && j.id !== tu;
                   const acusarAttr = acusable ? ` data-acusar="${esc(j.id)}"` : "";
                   const slotAccionAttr = j.id !== tu ? ` data-slot-accion="${esc(j.id)}"` : "";
-                  return `<div class="ol-sala-slot ${i % 2 ? "der" : "izq"}${j.hecho ? "" : " pendiente"}${robarAccion ? " ol-sala-slot-robar" : ""}${marcado ? " ol-sala-slot-robar-on" : ""}${acusable ? " ol-sala-slot-acusar" : ""}"${robarAttr}${acusarAttr}${slotAccionAttr} style="bottom:${10 + Math.floor(i / 2) * 96}px">
+                  return `<div class="ol-sala-slot ${i % 2 ? "der" : "izq"}${j.hecho ? "" : " pendiente"}${robarAccion ? " ol-sala-slot-robar" : ""}${marcado ? " ol-sala-slot-robar-on" : ""}${acusable ? " ol-sala-slot-acusar" : ""}"${robarAttr}${acusarAttr}${slotAccionAttr} style="bottom:${58 + Math.floor(i / 2) * 96}px">
               ${j.id === tu ? `<span class="ol-sala-slot-tu">tú</span>` : ""}
               <span class="ol-sala-slot-avatar"><img src="${insigniaDe(insigniaActual)}" alt="${esc(insigniaActual ?? "")}" width="80" height="80" /></span>
               <span class="ol-sala-slot-info">
@@ -3235,30 +3326,46 @@ ${pasosGuia
                 })
                 .join("")}</div>`
             : ""}
+        ${guiaAcciones ? `<div style="position:absolute;left:12px;right:12px;bottom:12px;z-index:4;padding:5px;border:1px solid rgba(230,193,105,.35);border-radius:10px;background:rgba(0,0,0,.55);backdrop-filter:blur(4px);">${guiaAcciones}</div>` : ""}
         </figure>
-        ${(privada?.fogataRoja || privada?.fogataVerde || privada?.fogataAzul)
+        ${!privada?.entroHoy ? `<p class="ol-nota ol-centrado" style="margin:10px 0;padding:8px;border:1px solid rgba(230,193,105,.3);border-radius:8px;background:rgba(230,193,105,.06);color:#e6c169;">Para realizar acciones en el panteón primero debes realizar las pruebas en tu turno.</p>` : ""}
+        ${(privada?.acusadoPor ?? []).length ? `<div style="margin:10px 0;padding:10px;border:1px solid rgba(231,122,90,.6);border-radius:8px;background:rgba(231,122,90,.14);text-align:center;">${privada.acusadoPor.map((ac) => `<p style="margin:0;font:600 13px/1.45 -apple-system,system-ui,sans-serif;color:#f0a08a;">Te acusa <b>${esc(ac.acusadorNombre)}</b> de traición.</p><p style="margin:2px 0 0;font:400 11.5px/1.4 -apple-system,system-ui,sans-serif;color:rgba(242,234,221,.72);">La mesa vota. Espera el resultado.</p>`).join("")}</div>` : ""}
+        ${avisosRecientes.length ? `<div style="margin:10px 0;padding:10px;border:1px solid rgba(230,193,105,.3);border-radius:8px;background:rgba(230,193,105,.06);">
+          <p style="margin:0 0 6px;font:700 11px/1 -apple-system,system-ui,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#e6c169;">Tus avisos</p>
+          <ul style="margin:0;padding-left:16px;display:flex;flex-direction:column;gap:4px;font:400 11.5px/1.4 -apple-system,system-ui,sans-serif;color:rgba(242,234,221,.82);">
+            ${avisosRecientes.map((a) => `<li>${esc(a.texto)}</li>`).join("")}
+          </ul>
+        </div>` : ""}
+        ${privada?.entroHoy && (!privada?.fogataRojaObligado || !!privada?.cambioInsigniaPendiente) ? `<div style="padding:8px;border:1px solid rgba(230,193,105,.3);border-radius:8px;background:rgba(230,193,105,.06);">
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                ${hayGenteEnSala && !privada?.acusacionHoy && !privada?.insigniaFalsa ? `<button class="ol-parar" type="button" data-abrir-acusar style="width:100%;height:45px;font-size:14px;position:relative;">Acusar<span style="position:absolute;top:50%;transform:translateY(-50%);right:15px;display:inline-flex;align-items:center;gap:2.4px;padding:3px 6px;border-radius:10.8px;background:rgba(0,0,0,.6);color:#fff;font:700 11px/1 ui-sans-serif,system-ui,sans-serif;"><img src="/app/juegos/olimpo/img/ui/dracma.png" alt="" style="width:14.4px;height:14.4px;object-fit:contain;" />2</span></button>` : `<div></div>`}
+                ${[...(bolsa?.objetos ?? []), ...(estante?.objetos ?? [])].length ? `<button class="ol-parar" type="button" data-usar-objeto style="width:100%;height:45px;font-size:14px;">Usar objeto</button>` : `<div></div>`}
+              </div>
+              ${(privada?.acusacionesPendientes ?? []).length ? `<div style="margin-top:8px;display:flex;justify-content:center;"><button class="ol-parar ol-llevar" type="button" data-abrir-votar>Votar acusación</button></div>` : ""}
+            </div>` : ""}
+        ${enEscondite ? (
+          (privada?.fogataRojaObligado && !privada?.cambioInsigniaPendiente)
+            ? `<p class="ol-nota ol-centrado">Debes cambiar de insignia antes de elegir caseta.</p>`
+            : ((privada?.insigniaFalsa && !(privada?.robo ?? []).length && (p.jugadores ?? []).some((j) => j.id !== tu && j.insignia && String(j.insignia).toLowerCase() === String(privada?.insignia ?? "").toLowerCase()))
+                ? `<p class="ol-nota ol-centrado">Debes elegir a quién robar antes de elegir caseta.</p>`
+                : `<button class="ol-parar ol-llevar" type="button" data-noche-abrir style="width:100%">Elegir dónde pasar la noche</button>`)
+        ) : ""}
+        ${(privada?.entroHoy && (privada?.fogataRoja || privada?.fogataVerde || privada?.fogataAzul))
           ? `<div class="ol-fogatas-bloque" style="margin:10px 0;padding:12px;border:1px solid rgba(230,193,105,.3);border-radius:10px;background:rgba(230,193,105,.05);display:flex;flex-direction:column;gap:10px;text-align:center;">
               ${privada?.fogataRoja
-                ? `<div style="padding:8px;border:1px solid rgba(230,102,102,.3);border-radius:8px;background:rgba(230,102,102,.06);">
-                    <h4 style="margin:0 0 6px;font-size:14px;color:#e66;">Fogata roja, cambio selectivo</h4>
-                    ${privada?.fogataRojaObligado
+                ? `<h4 style="margin:0;font-size:14px;color:#e77a5a;">FOGATA ROJA, TRAICIÓN</h4>${privada?.fogataRojaObligado
                       ? (privada?.cambioInsigniaPendiente
-                          ? `<p class="ol-nota" style="color:#6c6;margin:0;">Has sido elegido: mañana llevarás la insignia de ${esc(privada.cambioInsigniaPendiente)}.</p>`
-                          : `<p class="ol-nota" style="color:#e66;margin:0 0 8px;">Has sido elegido para cambiar tu insignia. Elige una (efectivo mañana):</p>
-                             <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;">
-                               ${DIOSES_OLIMPO
-                                 .filter((d) => d !== privada?.linaje)
-                                 .map((d) => {
-                                   const accion = acciones.find((a) => a.tipo === "cambiar_farol" && a.dios === d);
-                                   return accion
-                                     ? `<button type="button" data-cambio="${esc(d)}" style="padding:8px 12px;border-radius:8px;border:1px solid rgba(242,234,221,.2);background:rgba(255,255,255,.04);color:rgba(242,234,221,.9);cursor:pointer;font-size:13px;">${esc(d)}</button>`
-                                     : "";
-                                 })
-                                 .join("")}
-                             </div>`)
+                          ? `<div style="display:flex;flex-direction:column;align-items:center;gap:6px;">
+                               <div style="position:relative;width:56px;height:56px;overflow:hidden;border-radius:6px;">
+                                 <img src="${insigniaDe(privada?.insignia ?? insigniaActual)}" alt="${esc(privada?.insignia ?? insigniaActual ?? "")}" style="position:absolute;top:0;left:0;width:56px;height:56px;object-fit:contain;clip-path:inset(0 0 0 50%);" />
+                                 <img src="${insigniaDe(privada.cambioInsigniaPendiente)}" alt="Insignia de ${esc(privada.cambioInsigniaPendiente)}" style="position:absolute;top:0;left:0;width:56px;height:56px;object-fit:contain;clip-path:inset(0 50% 0 0);" />
+                               </div>
+                               <p class="ol-nota" style="color:#e77a5a;margin:0;font-weight:600;">Mañana llevarás la insignia de ${esc(privada.cambioInsigniaPendiente)}.</p>
+                             </div>`
+                          : `<p class="ol-nota" style="color:#e77a5a;margin:0 0 8px;">Debes cambiar tu insignia, efectivo mañana</p>
+                             <button class="ol-parar ol-llevar" type="button" data-abrir-insignia>Cambiar insignia</button>`)
                       : `<p class="ol-nota" style="margin:0;color:rgba(242,234,221,.7);">No has sido elegido para el cambio de insignia.</p>`}
-                  </div>`
-                : ""}
+                ` : ""}
               ${privada?.fogataVerde
                 ? `<div style="padding:8px;border:1px solid rgba(64,201,162,.4);border-radius:8px;background:rgba(64,201,162,.08);">
                     <h4 style="margin:0 0 6px;font-size:14px;color:#40c9a2;text-transform:uppercase;">FOGATA VERDE</h4>
@@ -3286,42 +3393,72 @@ ${pasosGuia
                 : ""}
             </div>`
           : ""}
+        ${((privada?.dracmas ?? 0) >= 10 && privada?.entroHoy && acciones.some((a) => a.tipo === "cambiar_farol"))
+          ? `<div style="padding:8px;border:1px solid rgba(230,193,105,.3);border-radius:8px;background:rgba(230,193,105,.06);">
+              <h4 style="margin:0 0 6px;font-size:14px;color:#e6c169;">Cambiar insignia (10 dracmas)</h4>
+              <p class="ol-nota" style="margin:0 0 8px;">Puedes cambiarte de insignia porque tienes 10 dracmas o más. Elige una (efectivo ahora):</p>
+              <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;">
+                ${DIOSES_OLIMPO
+                  .filter((d) => d !== (privada?.insignia ?? privada?.linaje))
+                  .map((d) => {
+                    const accion = acciones.find((a) => a.tipo === "cambiar_farol" && a.dios === d);
+                    return accion
+                      ? `<button type="button" data-cambio="${esc(d)}" style="padding:8px 12px;border-radius:8px;border:1px solid rgba(242,234,221,.2);background:rgba(255,255,255,.04);color:rgba(242,234,221,.9);cursor:pointer;font-size:13px;">${esc(d)}</button>`
+                      : "";
+                  })
+                  .join("")}
+              </div>
+            </div>`
+          : ""}
 
         ${enLaSala.length ? "" : `<p class="ol-vacio">No hay nadie más con este farol.</p>`}
-        ${(privada?.acusacionesPendientes ?? []).map((ac) => `
+        <div data-acusaciones>${(privada?.acusacionesPendientes ?? []).map((ac) => `
           <div class="ol-nota ol-centrado" style="margin-top:8px">
             <p><b>${esc(ac.acusadorNombre)}</b> acusa a <b>${esc(ac.victimaNombre)}</b> de traición.</p>
-            <div style="display:flex;gap:8px;justify-content:center;margin-top:6px">
+            <p style="margin:4px 0 0;font:400 11px/1.4 -apple-system,system-ui,sans-serif;color:rgba(242,234,221,.6);">El acusador cuenta como voto a favor. Las abstenciones no cuentan.</p>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:6px">
               <button class="ol-parar" type="button" data-votar-acusacion="${esc(ac.id)}" data-voto="si">A favor</button>
               <button class="ol-parar" type="button" data-votar-acusacion="${esc(ac.id)}" data-voto="no">En contra</button>
+              <button class="ol-parar" type="button" data-votar-acusacion="${esc(ac.id)}" data-voto="abstencion">Abstenerse</button>
             </div>
-          </div>`).join("")}
+          </div>`).join("")}</div>
         ${enEscondite && robos.length ? `<p class="ol-nota ol-centrado">${yaRobo.length ? `Marcados ${yaRobo.length}. Ya puedes elegir dónde pasar la noche.` : `Puedes robar a ${Math.min(2, enLaSala.filter((j) => j.id !== tu).length)} de los que están en tu sala: toca su slot. De cada uno te llevas una cosa, la primera de su bolsa.`}</p>` : ""}
-        ${enEscondite ? `<button class="ol-parar ol-llevar" type="button" data-noche-abrir style="width:100%">Elegir dónde pasar la noche</button>` : ""}
         <div class="ol-prueba-mini" hidden data-acusar-modal>
           <div class="ol-prueba-mini-caja">
             <p><b>Acusar de impostor.</b><br />Elige a quién acusas de llevar una insignia falsa.</p>
-            <div data-acusar-lista></div>
+            <div data-acusar-lista style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:8px 0;"></div>
             <button class="ol-prueba-mini-cerrar" type="button" data-acusar-cerrar>Cerrar</button>
           </div>
         </div>
         <div class="ol-prueba-mini" hidden data-acusar-confirm>
           <div class="ol-prueba-mini-caja">
-            <p><b>Confirmar acusación.</b><br />¿Acusas a <span data-acusar-nombre></span> de traición?</p>
-            <div style="display:flex;gap:8px;justify-content:center">
-              <button class="ol-parar" type="button" data-acusar-confirmar>Confirmar</button>
+            <p><b>Confirmar acusación.</b><br />¿Cómo acusas a <span data-acusar-nombre></span> de traición?</p>
+            <div style="display:flex;flex-direction:column;gap:8px">
+              <button class="ol-parar" type="button" data-acusar-confirmar="mesa">Acusación de mesa · 2 dracmas</button>
+              <button class="ol-parar" type="button" data-acusar-confirmar="directa">Acusación directa · 4 dracmas</button>
               <button class="ol-parar" type="button" data-acusar-cancelar>Cancelar</button>
             </div>
                     </div>
         </div>
         <div class="ol-prueba-mini" hidden data-slot-accion-modal>
-          <div class="ol-prueba-mini-caja">
-            <p><b><span data-slot-accion-nombre></span></b><br />¿Qué quieres hacer?</p>
+          <div class="ol-prueba-mini-caja" style="position:relative">
+            <button type="button" data-slot-accion-cerrar aria-label="Cerrar" style="position:absolute;top:2px;right:6px;border:0;background:none;font:700 16px/1 -apple-system,system-ui,sans-serif;color:rgba(242,234,221,.6);cursor:pointer;padding:2px 6px">✕</button>
+            <p><b style="display:block;margin-bottom:10px"><span data-slot-accion-nombre></span></b></p>
             <div data-slot-accion-lista style="display:flex;flex-direction:column;gap:6px;align-items:stretch"></div>
-            <button class="ol-prueba-mini-cerrar" type="button" data-slot-accion-cerrar>Cerrar</button>
           </div>
         </div>
 
+
+        <div class="ol-cronica" style="margin-top:12px;">
+          <h3 class="ol-h3 ol-centrado ol-h3-pistas">Crónica del Panteón</h3>
+          ${diasCronicaPanteon.length ? diasCronicaPanteon.map((dia) => `
+            <div style="margin:0 0 10px;">
+              <p style="margin:0 0 4px;font:700 10px/1 -apple-system,system-ui,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:rgba(242,234,221,.55);">Día ${dia}</p>
+              <ul style="margin:0;padding-left:16px;display:flex;flex-direction:column;gap:3px;font:400 12px/1.35 -apple-system,sans-serif;color:rgba(242,234,221,.82);">
+                ${cronicaCasaPanteon.filter((e) => e.dia === dia).map((e) => `<li>${esc(e.texto)}</li>`).join("")}
+              </ul>
+            </div>`).join("") : `<p class="ol-vacio ol-centrado">Todavía no hay nada en la crónica.</p>`}
+        </div>
 
         ${enEscondite
           ? `${privada?.insigniaFalsa ? `<p class="ol-nota ol-centrado">Vas de farol: tu caseta se dice en voz alta y la mesa ve dónde duermes.</p>` : ""}`
@@ -3339,7 +3476,29 @@ ${pasosGuia
 
         <div class="ol-cabana-panel"${cabanaPanelActivo !== "sospechas" ? ' hidden' : ''} data-cabana-panel="sospechas">
           <h3 class="ol-h3 ol-centrado ol-h3-pistas">Semidioses</h3>
-          ${privada?.bonusSospechas ? `<p class="ol-nota ol-centrado">Bonus: +1 sala al día</p>` : ""}
+          ${totalSospechas > 0 ? `<div style="margin:0 0 12px;padding:10px;border:1px solid rgba(230,193,105,.25);border-radius:10px;background:rgba(230,193,105,.06);">
+            <div style="position:relative;text-align:center;margin:0 0 6px;">
+              <p style="margin:0;font:700 10px/1 -apple-system,system-ui,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:rgba(230,193,105,.8);">Aciertos de semidioses</p>
+              <p style="position:absolute;right:0;top:0;margin:0;font:400 11px/1.2 -apple-system,system-ui,sans-serif;color:rgba(242,234,221,.6);white-space:nowrap;">${aciertosSospechas} de ${totalSospechas} bien</p>
+            </div>
+            <div style="display:flex;justify-content:center;gap:6px;margin:0 0 8px;">
+              ${Array.from({ length: totalSospechas }, (_, i) => `<span style="width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font:700 10px/1 -apple-system,system-ui,sans-serif;border:1px solid ${i < aciertosSospechas ? "rgba(230,193,105,.8)" : "rgba(242,234,221,.18)"};background:${i < aciertosSospechas ? "rgba(230,193,105,.25)" : "transparent"};color:${i < aciertosSospechas ? "#f2eadd" : "rgba(242,234,221,.35)"};">${i + 1}</span>`).join("")}
+            </div>
+            <div class="ol-guia" role="group" aria-label="Fases de aciertos" style="margin-top:8px;">
+              ${[
+                { n: 1, titulo: "+1 sala", sub: `${tercioSospechas} de ${totalSospechas}`, ok: aciertosSospechas >= tercioSospechas },
+                { n: 2, titulo: "+1 cofre o llave", sub: `${dosTerciosSospechas} de ${totalSospechas}`, ok: aciertosSospechas >= dosTerciosSospechas },
+                { n: 3, titulo: "+1 augurio", sub: `${totalSospechas} de ${totalSospechas}`, ok: aciertosSospechas >= totalSospechas },
+              ].map((f, i) => {
+                const hecho = f.ok;
+                const ahora = !hecho && (i === 0 || aciertosSospechas >= [tercioSospechas, dosTerciosSospechas, totalSospechas][i - 1]);
+                return `<div class="ol-guia-paso${hecho ? " hecho" : ahora ? " ahora" : ""}">
+                  <i>${hecho ? "✓" : f.n}</i>
+                  <span class="ol-guia-paso-txt"><span>${f.titulo}</span><span class="ol-guia-paso-sub">${f.sub}</span></span>
+                </div>`;
+              }).join("")}
+            </div>
+          </div>` : ""}
           ${semidioses.filter((j) => j.id !== tu).length
             ? semidioses.filter((j) => j.id !== tu).map((j) => {
                 const enMesa = jugadores?.find((x) => x.id === j.id);
@@ -3355,9 +3514,12 @@ ${pasosGuia
                     <span class="ol-sospecha-veredicto">${miente ? "Traición" : verdad ? "Verdad" : ""}</span>
                   </div>
                   <div class="ol-sospecha-insignias">
-                    <span class="ol-sospecha-titulo" style="grid-column:1/-1">Oráculo</span>
+                    <div style="grid-column:1/-1;position:relative;display:flex;justify-content:center;">
+                      <span class="ol-sospecha-titulo">Oráculo</span>
+                      ${hechaHoy(j.id) ? `<span class="ol-sospecha-hecha">Hecho por hoy</span>` : ""}
+                    </div>
                     ${["Zeus","Atenea","Ares","Afrodita","Hades"].map((dios) =>
-                      `<button class="ol-sospecha-ins${sospechado === dios ? " on" : ""}" type="button" data-sospecha="${esc(j.id)}" data-sospecha-dios="${esc(dios)}">
+                      `<button class="ol-sospecha-ins${sospechado === dios ? " on" : ""}" type="button"${hechaHoy(j.id) ? " disabled" : ""} data-sospecha="${esc(j.id)}" data-sospecha-dios="${esc(dios)}">
                         <span class="ol-sospecha-ins-chapa"><img src="${insigniaDe(dios)}" alt="${esc(dios)}" width="80" height="80" /></span>
                         <span class="ol-sospecha-ins-nom">${esc(dios)}</span>
                       </button>`
@@ -3366,6 +3528,7 @@ ${pasosGuia
                 </div>`;
               }).join("")
             : `<p class="ol-vacio">Aún no hay otros semidioses en la partida.</p>`}
+          ${otrosSospechas.length ? `<p class="ol-nota ol-centrado" style="margin:12px 0 0;">Toca una insignia por semidiós y día: se guarda sola. Mañana puedes cambiarla una vez.</p>` : ""}
         </div>
 
         <div class="ol-cabana-panel"${cabanaPanelActivo !== "inventario" ? ' hidden' : ''} data-cabana-panel="inventario">
@@ -3451,7 +3614,7 @@ ${pasosGuia
                 ? `<div class="ol-pista-fila tiene${tachada ? " tachada" : ""}" data-pista-n="${n}">
                     <span class="ol-pista-num">${n}</span>
                     <span class="ol-pista-cuerpo">
-                      <span class="ol-pista-origen ${x.origen === "sala" ? "sala" : x.origen === "cofre" ? "cofre" : "padre"}">${x.origen === "sala" ? "sala" : x.origen === "cofre" ? "cofre" : esc(x.origen ?? "padre")}</span>
+                      <span class="ol-pista-origen ${x.origen === "sala" ? "sala" : x.origen === "cofre" ? "cofre" : x.origen === "recompensas" ? "recompensas" : "padre"}">${x.origen === "sala" ? "sala" : x.origen === "cofre" ? "cofre" : x.origen === "recompensas" ? "recompensas" : esc(x.origen ?? "padre")}</span>
                       <span class="ol-pista-texto">${esc(x.texto)}</span>
                     </span>
                     <button class="ol-pista-tachar" type="button" data-tachar-pista="${n}" title="Tachar">✕</button>
@@ -3551,7 +3714,8 @@ ${pasosGuia
                 const tuAqui = enEscondite
                   ? casetaNoche === c.id
                   : Object.entries(escondites).some(([id, cas]) => id === tu && cas === c.id);
-                return `<button class="ol-noche-sitio" type="button" data-noche-sitio="${esc(c.id)}" aria-label="${esc(c.nombre)}" style="left:${x}%;top:${y}%">${tuAqui ? `<span class="ol-noche-tu">Tú</span>` : ""}<span class="ol-noche-conos">${conos}</span></button>`;
+                const bloqueadoNoche = !!(privada?.fogataRojaObligado && !privada?.cambioInsigniaPendiente);
+                return `<button class="ol-noche-sitio" type="button" data-noche-sitio="${esc(c.id)}" aria-label="${esc(c.nombre)}" style="left:${x}%;top:${y}%" ${bloqueadoNoche ? "disabled" : ""}>${tuAqui ? `<span class="ol-noche-tu">Tú</span>` : ""}<span class="ol-noche-conos">${conos}</span></button>`;
               })
               .join("\n            ")}
             <i class="ol-noche-punto" data-noche-punto hidden></i>
@@ -3614,10 +3778,12 @@ ${pasosGuia
 
       <nav class="ol-menu" aria-label="Tu mesa">
         <button class="ol-menu-btn" type="button" data-vista-btn="olimpo" ${enSala || enFarol ? "disabled" : ""}>Olimpo</button>
-        <button class="ol-menu-btn" type="button" data-vista-btn="sala" ${enSala || enFarol ? "disabled" : ""}>Sala</button>
+        <button class="ol-menu-btn" type="button" data-vista-btn="sala" ${enSala || enFarol ? "disabled" : ""}>Panteón</button>
         <button class="ol-menu-centro" type="button" data-vista-btn="insignia" aria-label="Tu insignia" ${enSala ? "disabled" : ""}>
           ${insigniaActual
-            ? `<span class="ol-menu-insignia"><img src="${insigniaDe(insigniaActual)}" alt="Insignia de ${esc(insigniaActual)}" width="294" height="293" /></span>`
+            ? `<span class="ol-menu-insignia" style="position:relative;overflow:hidden;">${privada?.cambioInsigniaPendiente
+                ? `<img src="${insigniaDe(insigniaActual)}" alt="Insignia de ${esc(insigniaActual)}" style="position:absolute;top:0;left:0;width:100%;height:100%;object-fit:contain;clip-path:inset(0 0 0 50%);" /><img src="${insigniaDe(privada.cambioInsigniaPendiente)}" alt="Insignia de ${esc(privada.cambioInsigniaPendiente)}" style="position:absolute;top:0;left:0;width:100%;height:100%;object-fit:contain;clip-path:inset(0 50% 0 0);" />`
+                : `<img src="${insigniaDe(insigniaActual)}" alt="Insignia de ${esc(insigniaActual)}" width="294" height="293" />`}</span>`
             : `<span class="ol-menu-insignia"></span>`}
         </button>
                  <button class="ol-menu-btn" type="button" data-vista-btn="cabana" ${enSala || enFarol ? "disabled" : ""}>Cabaña${abribles.length ? `<span class="ol-cabana-tab-cuenta">${abribles.length}</span>` : ""}</button>
@@ -3655,6 +3821,50 @@ ${pasosGuia
       alAccion(accion);
     });
   }
+  /* Abrir la confirmación de acusación y marcar qué tipos puede pagar. */
+  const abrirConfirmAcusar = () => {
+    const mc = contenedor.querySelector("[data-acusar-confirm]");
+    if (!mc) return;
+    const misDracmas = (p.jugadores ?? []).find((j) => j.id === tu)?.dracmas ?? 0;
+    const bm = mc.querySelector('[data-acusar-confirmar="mesa"]');
+    const bd = mc.querySelector('[data-acusar-confirmar="directa"]');
+    if (bm) bm.disabled = misDracmas < 2;
+    if (bd) bd.disabled = misDracmas < 4;
+    mc.hidden = false;
+  };
+  /* Abrir modal de acusación desde el panel de acciones. */
+  for (const boton of contenedor.querySelectorAll("[data-abrir-acusar]")) {
+    boton.addEventListener("click", () => {
+      const modal = contenedor.querySelector("[data-acusar-modal]");
+      const lista = contenedor.querySelector("[data-acusar-lista]");
+      if (lista) {
+        lista.innerHTML = "";
+        for (const j of enLaSala) {
+          if (j.id === tu) continue;
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.style.cssText = "display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 4px;border-radius:10px;border:.5px solid rgba(230,193,105,.4);background:rgba(12,9,7,.62);cursor:pointer;color:rgba(242,234,221,.9);font:600 9px/1.1 -apple-system,system-ui,sans-serif;";
+          btn.innerHTML = `<span style="display:block;width:40px;height:40px;border-radius:50%;overflow:hidden;background:#0e0b09;"><img src="${insigniaDe(j.insignia)}" alt="${esc(j.insignia ?? "")}" style="display:block;width:100%;height:100%;object-fit:contain;" /></span><span style="display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(j.nombre ?? j.id)}</span>`;
+          btn.addEventListener("click", () => {
+            acusarVictimaSel = j.id;
+            const ns = contenedor.querySelector("[data-acusar-nombre]");
+            if (ns) ns.textContent = j.nombre ?? j.id;
+            if (modal) modal.hidden = true;
+            abrirConfirmAcusar();
+          });
+          lista.appendChild(btn);
+        }
+      }
+      if (modal) modal.hidden = false;
+    });
+  }
+  /* Abrir modal de votación desde el panel de acciones. */
+  for (const boton of contenedor.querySelectorAll("[data-abrir-votar]")) {
+    boton.addEventListener("click", () => {
+      const seccion = contenedor.querySelector("[data-acusaciones]");
+      if (seccion) seccion.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+  }
   let acusarVictimaSel = null;
   /* Tocar un slot de otro jugador abre un menú de acciones para ese jugador. */
   for (const slot of contenedor.querySelectorAll("[data-slot-accion]")) {
@@ -3679,8 +3889,7 @@ ${pasosGuia
             const ns = contenedor.querySelector("[data-acusar-nombre]");
             if (ns) ns.textContent = nombre;
             if (modal) modal.hidden = true;
-            const mc = contenedor.querySelector("[data-acusar-confirm]");
-            if (mc) mc.hidden = false;
+            abrirConfirmAcusar();
           });
           lista.appendChild(btn);
         }
@@ -3710,9 +3919,8 @@ ${pasosGuia
             if (modal) modal.hidden = true;
             const miSalaId = (p.jugadores ?? []).find((x) => x.id === tu)?.sala ?? null;
             const accion = { tipo: "usar_objeto", objeto: "cristal" };
+            accion.jugador = victimaId;
             if (miSalaId) accion.sala = miSalaId;
-            /* Mostrar la insignia del jugador tocado. */
-            alert(`${nombre}: insignia de ${j?.insignia ?? "?"}`);
             esperando();
             alAccion?.(accion);
           });
@@ -3733,16 +3941,18 @@ ${pasosGuia
     const modal = contenedor.querySelector("[data-slot-accion-modal]");
     if (modal) modal.hidden = true;
   });
-  const confirmarAcusar = contenedor.querySelector("[data-acusar-confirmar]");
-  if (confirmarAcusar) confirmarAcusar.addEventListener("click", () => {
-    if (!acusarVictimaSel) return;
-    const accion = { tipo: "acusar_impostor", victima: acusarVictimaSel };
-    const modalConf = contenedor.querySelector("[data-acusar-confirm]");
-    if (modalConf) modalConf.hidden = true;
-    esperando();
-    alAccion(accion);
-    acusarVictimaSel = null;
-  });
+  for (const confirmarAcusar of contenedor.querySelectorAll("[data-acusar-confirmar]")) {
+    confirmarAcusar.addEventListener("click", () => {
+      if (!acusarVictimaSel) return;
+      const tipo = confirmarAcusar.dataset.acusarConfirmar === "directa" ? "acusar_directo" : "acusar_impostor";
+      const accion = { tipo, victima: acusarVictimaSel };
+      const modalConf = contenedor.querySelector("[data-acusar-confirm]");
+      if (modalConf) modalConf.hidden = true;
+      esperando();
+      alAccion(accion);
+      acusarVictimaSel = null;
+    });
+  }
   const cancelarAcusar = contenedor.querySelector("[data-acusar-cancelar]");
   if (cancelarAcusar) cancelarAcusar.addEventListener("click", () => {
     const modalConf = contenedor.querySelector("[data-acusar-confirm]");
@@ -3754,9 +3964,30 @@ ${pasosGuia
     const modal = contenedor.querySelector("[data-acusar-modal]");
     if (modal) modal.hidden = true;
   });
+  /* R57–R61: presentar los altares y salir del Olimpo. Se manda la tabla
+     entera; el motor decide si cuadra y cierra la partida. */
   for (const boton of contenedor.querySelectorAll("[data-salir-olimpo]")) {
     boton.addEventListener("click", () => {
-      window.location.reload();
+      const salida = privadaViva?.salidaOlimpo ?? null;
+      if (salida && !salida.puede) {
+        alert(salida.motivo ?? "Ahora no puedes salir del Olimpo.");
+        return;
+      }
+      if (!p.semilla) return;
+      const m = generarMatriz(p.semilla);
+      const claves = m.categorias.map((c) => c.clave);
+      const altares = m.altares.map((_, i) => {
+        const altar = {};
+        for (const clave of claves) altar[clave] = matrizDeduccion[`${i}:${clave}`] ?? null;
+        return altar;
+      });
+      if (altares.some((a) => claves.some((c) => !a[c]))) {
+        alert("Faltan casillas en tus altares: rellena las 25 para salir del Olimpo.");
+        return;
+      }
+      boton.disabled = true;
+      esperando();
+      alAccion({ tipo: "salir_olimpo", altares });
     });
   }
 
@@ -3765,6 +3996,18 @@ ${pasosGuia
   for (const boton of contenedor.querySelectorAll("[data-caseta]")) {
     boton.addEventListener("click", () => {
       if (!enEscondite) return;
+      if (privadaViva?.fogataRojaObligado && !privadaViva?.cambioInsigniaPendiente) {
+        alert("Debes cambiar de insignia antes de elegir caseta.");
+        return;
+      }
+      if ((privadaViva?.acusacionesPendientes ?? []).length) {
+        alert("Debes votar la acusación abierta antes de elegir caseta.");
+        return;
+      }
+      if (privadaViva?.insigniaFalsa && !(privadaViva?.robo ?? []).length) {
+        const hayGente = (p.jugadores ?? []).some((j) => j.id !== tu && j.insignia && String(j.insignia).toLowerCase() === String(privadaViva?.insignia ?? "").toLowerCase());
+        if (hayGente) { alert("Debes elegir a quién robar antes de elegir caseta."); return; }
+      }
       casetaNoche = boton.dataset.caseta;
       for (const x of nocheSitios) x.classList.toggle("on", x.dataset.nocheSitio === casetaNoche);
       if (nochePasar) nochePasar.disabled = false;
@@ -4104,6 +4347,18 @@ ${pasosGuia
     if (!b._olWired) {
       b._olWired = true;
       b.addEventListener("click", () => {
+        if (privadaViva?.fogataRojaObligado && !privadaViva?.cambioInsigniaPendiente) {
+          alert("Debes cambiar de insignia antes de elegir caseta.");
+          return;
+        }
+        if ((privadaViva?.acusacionesPendientes ?? []).length) {
+          alert("Debes votar la acusación abierta antes de elegir caseta.");
+          return;
+        }
+        if (privadaViva?.insigniaFalsa && !(privadaViva?.robo ?? []).length) {
+          const hayGente = (p.jugadores ?? []).some((j) => j.id !== tu && j.insignia && String(j.insignia).toLowerCase() === String(privadaViva?.insignia ?? "").toLowerCase());
+          if (hayGente) { alert("Debes elegir a quién robar antes de elegir caseta."); return; }
+        }
         casetaNoche = casetaNoche === b.dataset.nocheSitio ? null : b.dataset.nocheSitio;
         for (const x of nocheSitios) {
           x.classList.toggle("on", x.dataset.nocheSitio === casetaNoche);
@@ -4115,15 +4370,30 @@ ${pasosGuia
             x.insertBefore(span, x.firstChild);
           }
         }
-        if (nochePasar) nochePasar.disabled = !casetaNoche;
+        if (nochePasar) nochePasar.disabled = !casetaNoche || !!(privadaViva?.fogataRojaObligado && !privadaViva?.cambioInsigniaPendiente);
       });
     }
   }
   /* Si ya había una caseta marcada antes del repintado, el botón sigue vivo. */
-  if (nochePasar) nochePasar.disabled = !casetaNoche;
+  if (nochePasar) nochePasar.disabled = !casetaNoche || !!(privadaViva?.fogataRojaObligado && !privadaViva?.cambioInsigniaPendiente);
   if (nochePasar && !nochePasar._olWired) {
     nochePasar._olWired = true;
     nochePasar.addEventListener("click", () => {
+    if (privadaViva?.fogataRojaObligado && !privadaViva?.cambioInsigniaPendiente) {
+      alert("Debes cambiar de insignia antes de pasar la noche.");
+      return;
+    }
+    if ((privadaViva?.acusacionesPendientes ?? []).length) {
+      alert("Debes votar la acusación abierta antes de pasar la noche.");
+      return;
+    }
+    if (privada?.insigniaFalsa) {
+      const hayGente = (p.jugadores ?? []).some((j) => j.id !== tu && j.insignia && String(j.insignia).toLowerCase() === String(privadaViva?.insignia ?? "").toLowerCase());
+      if (hayGente && !(privada?.robo ?? []).length) {
+        alert("Debes elegir a quién robar antes de pasar la noche.");
+        return;
+      }
+    }
     /* La caseta elegida cierra el turno (R33). La jugada se manda aunque la
        lista local venga de antes y no traiga `esconderse`: el servidor es el
        que decide, y así el botón no se queda cerrando el mapa sin hacer nada. */
@@ -4238,12 +4508,14 @@ ${pasosGuia
     });
   }
 
-  /* Sospechas: selección local del dios de cada jugador */
+  /* Sospechas: un toque guarda la insignia de ese semidiós al momento. Después
+     el slot queda cerrado hasta mañana. */
   for (const b of contenedor.querySelectorAll("[data-sospecha]")) {
     b.addEventListener("click", () => {
       const jugadorId = b.dataset.sospecha;
+      if (hechaHoy(jugadorId)) return;
       const dios = b.getAttribute("data-sospecha-dios");
-      sospechas[jugadorId] = sospechas[jugadorId] === dios ? null : dios;
+      sospechas[jugadorId] = dios;
       for (const x of contenedor.querySelectorAll(`[data-sospecha="${jugadorId}"]`))
         x.classList.toggle("on", x.getAttribute("data-sospecha-dios") === sospechas[jugadorId]);
       const slot = contenedor.querySelector(`[data-sospecha-slot="${jugadorId}"]`);
@@ -4257,17 +4529,8 @@ ${pasosGuia
         const lbl = slot.querySelector(".ol-sospecha-veredicto");
         if (lbl) lbl.textContent = miente ? "Traición" : verdad ? "Verdad" : "";
       }
-      /* Si todas las sospechas son correctas, notificar al servidor (una vez). */
-      if (!privada?.bonusSospechas) {
-        const otros = (semidioses ?? []).filter((j) => j.id !== tu);
-        const todas = otros.length > 0 && otros.every((j) => sospechas[j.id] === j.insignia);
-        if (todas) {
-          const payload = {};
-          for (const j of otros) payload[j.id] = sospechas[j.id];
-          esperando();
-          alAccion({ tipo: "acertar_sospechas", sospechas: payload });
-        }
-      }
+      esperando();
+      alAccion({ tipo: "marcar_sospechas", sospechas: { [jugadorId]: dios } });
     });
   }
 
@@ -4479,46 +4742,78 @@ ${pasosGuia
     }
   });
 
-  /* Selección de objeto en bolsa */
-  for (const slot of contenedor.querySelectorAll("[data-inv-objeto]")) {
-    slot.addEventListener("click", () => {
-      const yaElegido = slot.classList.contains("elegido");
-      for (const s of contenedor.querySelectorAll("[data-inv-objeto]")) s.classList.remove("elegido");
-      if (!yaElegido) slot.classList.add("elegido");
-      const btn = contenedor.querySelector("[data-usar-objeto]");
-      if (btn) {
-        const elegido = contenedor.querySelector("[data-inv-objeto].elegido");
-        const clave = elegido?.dataset?.invObjeto;
-        btn.hidden = !(clave === "hilo" && !yaElegido);
-      }
-    });
-  }
-
-  const btnUsarObjeto = contenedor.querySelector("[data-usar-objeto]");
-  btnUsarObjeto?.addEventListener("click", () => {
-    const slot = contenedor.querySelector("[data-inv-objeto].elegido");
-    if (!slot) { alert("Selecciona un objeto primero."); return; }
-    const objeto = slot.dataset.invObjeto;
+  /* Objetos: un toque en la bolsa o en el arcón los usa al momento. */
+  const usarObjeto = (objeto, extra = {}) => {
     const miSalaId = sandbox?.sala ?? (p.jugadores ?? []).find((j) => j.id === tu)?.sala ?? null;
-    const accion = { tipo: "usar_objeto", objeto };
-    if (objeto === "hilo") {
-      if (!miSalaId) { alert("Debes estar en una sala para usar el Hilo."); return; }
-      accion.sala = miSalaId;
-    } else if (objeto === "cristal") {
-      if (!miSalaId) { alert("Debes estar en una sala para usar el Cristal."); return; }
-      accion.sala = miSalaId;
-      /* Revelar el linaje de los que están en la sala. */
-      const enSala = (p.jugadores ?? []).filter((j) => j.sala === miSalaId);
-      alert(enSala.map((j) => `${j.nombre ?? j.id}: ${j.insignia ?? "?"}`).join("\n") || "Nadie más en la sala.");
-    } else if (objeto === "enmascarar") {
-      const caseta = prompt("Caseta falsa (ej. caseta-3):");
-      if (!caseta) return;
-      accion.caseta = caseta;
-    }
+    if (objeto === "hilo" && !miSalaId) { alert("Debes estar en una sala para usar el Hilo."); return; }
+    if (objeto === "enmascarar" && !privada?.escondite) { alert("Elige primero tu caseta y luego usa el Velo de Nix."); return; }
+    const accion = { tipo: "usar_objeto", objeto, ...extra };
+    if (objeto === "hilo") accion.sala = miSalaId;
     if ("vibrate" in navigator) navigator.vibrate([40, 30, 80]);
     esperando();
     alAccion?.(accion);
-  });
+  };
+
+  /* Cristal Revelador: primero se elige a quién mirar. */
+  const abrirCristal = () => {
+    const otros = (semidioses ?? []).filter((j) => j.id !== tu);
+    if (!otros.length) { alert("No hay otro semidiós al que mirar."); return; }
+    const ov = document.createElement("div");
+    ov.className = "ol-fragua-modal";
+    ov.innerHTML = `<div class="ol-fragua-modal-caja" style="position:relative">
+      <button type="button" data-cristal-cerrar class="ol-bolsa-cerrar" aria-label="Cerrar">✕</button>
+      <h3 class="ol-h3 ol-centrado ol-h3-pistas">Cristal Revelador</h3>
+      <p class="ol-nota ol-centrado" style="margin:0 0 4px;">Mira el linaje real de un semidiós.</p>
+      <div data-cristal-lista style="display:flex;flex-direction:column;gap:6px;align-items:stretch"></div>
+    </div>`;
+    const lista = ov.querySelector("[data-cristal-lista]");
+    for (const j of otros) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ol-parar ol-llevar";
+      btn.textContent = j.nombre ?? j.id;
+      btn.addEventListener("click", () => { ov.remove(); usarObjeto("cristal", { jugador: j.id }); });
+      lista.appendChild(btn);
+    }
+    ov.querySelector("[data-cristal-cerrar]").addEventListener("click", () => ov.remove());
+    contenedor.appendChild(ov);
+  };
+
+  for (const slot of contenedor.querySelectorAll("[data-inv-objeto]")) {
+    slot.addEventListener("click", () => {
+      const objeto = slot.dataset.invObjeto;
+      if (objeto === "cristal") { abrirCristal(); return; }
+      usarObjeto(objeto);
+    });
+  }
+
+  /* El botón «Usar objeto» del panteón abre la bolsa. */
+  for (const b of contenedor.querySelectorAll("[data-usar-objeto]")) {
+    b.addEventListener("click", () => {
+      if (b.hidden) return;
+      for (const h of contenedor.querySelectorAll("[data-hoja]")) h.hidden = h.dataset.hoja !== "bolsa";
+      hojaElegida = "bolsa";
+    });
+  }
+
+  /* Aviso del Cristal: el linaje real que acaba de ver. */
+  if (privada?.cristalVisto?.jugadorId && !contenedor.querySelector("[data-cristal-ok]")) {
+    const cv = privada.cristalVisto;
+    const quien = (semidioses ?? []).find((j) => j.id === cv.jugadorId)?.nombre ?? cv.jugadorId;
+    const ov = document.createElement("div");
+    ov.className = "ol-fragua-modal";
+    ov.innerHTML = `<div class="ol-fragua-modal-caja" style="position:relative">
+      <button type="button" data-cristal-ok class="ol-bolsa-cerrar" aria-label="Cerrar">✕</button>
+      <h3 class="ol-h3 ol-centrado ol-h3-pistas">Cristal Revelador</h3>
+      ${cv.linaje ? `<div style="display:flex;justify-content:center;margin:4px 0"><span style="display:block;width:48px;height:48px;border-radius:50%;overflow:hidden;background:#0e0b09"><img src="${insigniaDe(cv.linaje)}" alt="${esc(cv.linaje)}" style="width:100%;height:100%;object-fit:contain" /></span></div>` : ""}
+      <p class="ol-centrado" style="margin:0;font:400 13px/1.4 -apple-system,system-ui,sans-serif;color:rgba(242,234,221,.9);">${esc(quien)} es hijo de <b style="color:#e6c169">${esc(cv.linaje ?? "—")}</b>.</p>
+    </div>`;
+    ov.querySelector("[data-cristal-ok]").addEventListener("click", () => {
+      ov.remove();
+      alAccion?.({ tipo: "ver_cristal" });
+    });
+    contenedor.appendChild(ov);
+  }
 
   /* Tachar pistas */
   for (const b of contenedor.querySelectorAll("[data-tachar-pista]")) {
@@ -4687,7 +4982,8 @@ ${pasosGuia
   }
 
   encenderEl?.addEventListener("click", () => {
-    const accion = accionFarol(elegidaActual());
+    const elegida = elegidaActual();
+    const accion = acciones.find((a) => a.tipo === "cambiar_farol" && a.dios === elegida) ?? acciones.find((a) => a.tipo === "farol" && a.dios === elegida) ?? null;
     if (!accion) return;
     esperando();
     alAccion?.(accion);
@@ -4700,6 +4996,10 @@ ${pasosGuia
       esperando();
       alAccion?.(accion);
     });
+  }
+
+  for (const boton of contenedor.querySelectorAll("[data-abrir-insignia]")) {
+    boton.addEventListener("click", () => verVista("insignia"));
   }
 
   /* El nombre griego se manda en cuanto se elige, sin botón de confirmar. */
@@ -4842,9 +5142,16 @@ ${pasosGuia
     repintar();
   });
   contenedor.querySelector("[data-hilo-finalizar]")?.addEventListener("click", () => {
-    sandbox = null;
-    vistaElegida = "olimpo";
-    repintar();
+    if (sandbox) {
+      sandbox = null;
+      vistaElegida = "olimpo";
+      repintar();
+      return;
+    }
+    if (hiloBloqueado) {
+      esperando();
+      alAccion?.({ tipo: "cerrar_sala", sala: hiloBloqueado.sala });
+    }
   });
 
   /* La tira del turno, pegada bajo la cabecera: quién juega y cómo va el día.
@@ -4942,13 +5249,71 @@ ${pasosGuia
         <h2 class="ol-turno-tit">Es tu turno</h2>
         <ol class="ol-turno-pasos">
           <li><b>1</b><span>Elige tus salas del Olimpo y haz sus pruebas.</span></li>
-          <li><b>2</b><span>Descansa en la sala de tu Dios.</span></li>
-          <li><b>3</b><span>Decide en qué caseta pasas la noche.</span></li>
+          <li><b>2</b><span>Pasa por el Panteón y haz sus acciones.</span></li>
+          <li><b>3</b><span>Elige en qué caseta pasas la noche.</span></li>
         </ol>
+        ${p.ultimaAcusacion && !p.ultimaAcusacion.directa && p.ultimaAcusacion.dia >= (p.dia ?? 1) - 1 ? (() => {
+          const ua = p.ultimaAcusacion;
+          const limpiar = (t) => String(t ?? "").replace(/[&<>\"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+          const casa = limpiar(ua.casa ?? "tu sala");
+          const esVictima = tu === ua.victima;
+          const cambio = ua.cambioVictima ?? null;
+          const cambioPersonal = (c) => {
+            const partes = [];
+            if (c.cofres) partes.push(`${Math.abs(c.cofres)} ${Math.abs(c.cofres) === 1 ? "cofre" : "cofres"}`);
+            if (c.llaves) partes.push(`${Math.abs(c.llaves)} ${Math.abs(c.llaves) === 1 ? "llave" : "llaves"}`);
+            if (!partes.length) return "No has ganado ni perdido cofres ni llaves.";
+            return `Has ${c.signo > 0 ? "ganado" : "perdido"} ${partes.join(" y ")}.`;
+          };
+          let texto;
+          if (ua.resultado === "acierto") {
+            if (esVictima) {
+              texto = ua.expulsion
+                ? `Te han expulsado de la sala de ${casa}. Ahora llevas la insignia de ${limpiar(ua.insigniaNueva ?? "tu padre")}.`
+                : `La votación contra ti acertó. Sigues en la sala de ${casa}.`;
+            } else {
+              texto = ua.expulsion
+                ? `Se ha expulsado a ${limpiar(ua.victimaNombre)} de la sala de ${casa}.`
+                : `La votación contra ${limpiar(ua.victimaNombre)} acertó. Sigue en la sala de ${casa}.`;
+            }
+          } else if (ua.resultado === "fallo") {
+            texto = esVictima
+              ? `La votación contra ti falló. Sigues en la sala de ${casa}.`
+              : `La votación contra ${limpiar(ua.victimaNombre)} falló. Sigue en la sala de ${casa}.`;
+          } else {
+            texto = esVictima
+              ? `La votación contra ti se retiró. Sigues en la sala de ${casa}.`
+              : `La votación contra ${limpiar(ua.victimaNombre)} se retiró.`;
+          }
+          if (esVictima && cambio) texto += ` ${cambioPersonal(cambio)}`;
+          return `<div style="margin:12px 0 10px;padding:10px;border:1px solid rgba(231,122,90,.5);border-radius:8px;background:rgba(231,122,90,.1);text-align:center;">
+            <p style="margin:0 0 6px;font:700 10px/1 -apple-system,system-ui,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#f0a08a;">Votación del panteón</p>
+            <p style="margin:0;font:600 12px/1.45 -apple-system,system-ui,sans-serif;color:#f2eadd;">${texto}</p>
+          </div>`;
+        })() : ""}
+        ${(privada?.recompensasPendientes ?? []).length ? `<div style="margin:12px 0 10px;padding:10px;border:1px solid rgba(230,193,105,.45);border-radius:8px;background:rgba(230,193,105,.08);text-align:center;">
+          <p style="margin:0 0 8px;font:700 10px/1 -apple-system,system-ui,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#e6c169;">Recompensas de semidioses</p>
+          <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px;">
+            ${privada.recompensasPendientes.map((r) => {
+              if (r.tipo === "augurio") {
+                return `<div style="display:flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid rgba(230,193,105,.3);border-radius:8px;background:rgba(0,0,0,.2);text-align:left;">
+                  <span style="font-size:22px;line-height:1;">📜</span>
+                  <span><b style="display:block;font:700 11px/1.2 -apple-system,system-ui,sans-serif;color:#f2eadd;">Augurio ${r.numero}</b><span style="font:400 10px/1.3 -apple-system,system-ui,sans-serif;color:rgba(242,234,221,.65);">${esc(r.texto ?? "")}</span></span>
+                </div>`;
+              }
+              const img = `/app/juegos/olimpo/img/cofres-y-llaves/${r.tipo}-${String(r.numero).padStart(2, "0")}.webp`;
+              const nombre = r.tipo === "cofre" ? "Cofre" : "Llave";
+              return `<div style="display:flex;align-items:center;justify-content:center;padding:6px 10px;border:1px solid rgba(230,193,105,.3);border-radius:8px;background:rgba(0,0,0,.2);">
+                <img src="${img}" alt="${nombre} ${r.numero}" width="44" height="44" style="display:block;object-fit:contain;mix-blend-mode:screen;" onerror="this.style.display='none'" />
+              </div>`;
+            }).join("")}
+          </div>
+        </div>` : ""}
         <button class="ol-parar ol-turno-empezar" type="button" data-turno-empezar>Empezar el día</button>
       </div>`;
       turnoModal.hidden = false;
       turnoModal.querySelector("[data-turno-empezar]")?.addEventListener("click", () => {
+        if ((privada?.recompensasPendientes ?? []).length) alAccion({ tipo: "ver_recompensas" });
         try {
           sessionStorage.setItem(claveTurno, "1");
         } catch {

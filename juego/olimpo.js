@@ -17,8 +17,8 @@
        partida no se acaba sola (R60: no hay número fijo de jornadas); solo
        termina si la mesa se queda con un jugador.
 
-   R80 ya manda: para presentarse a la validación hay que llevar la insignia
-   real, y eso se comprobará en el tramo de la Sala Final. */
+   R80: por ahora la insignia no cuenta para salir. La puerta del Olimpo mira
+   solo la tabla; ahora no se comprueba el farol. */
 
 import { DIOSES } from "./olimpo/matriz.js";
 import { azarDe, barajar, hermanosDe, sortearLinajes } from "./olimpo/linaje.js";
@@ -53,7 +53,12 @@ export function salasDelDia(estado, jugadorId) {
   /* R116: de farol no hay segunda sala. */
   const base = farol && farol !== linaje ? 1 : SALAS_POR_DIA;
   const bonus = estado.jugadores?.[jugadorId]?.bonusSalas ?? 0;
-  const bonusSos = estado.jugadores?.[jugadorId]?.bonusSospechas ? 1 : 0;
+  /* Los tres últimos aciertos dan los premios: con 5 semidioses, el 3.º, el
+     4.º y el 5.º. La sala es el primero de esos tres. Se mira el número
+     actual: si cambias las sospechas, el bonus cambia con ellas. */
+  const totalSos = Math.max(0, (estado.orden?.length ?? 1) - 1);
+  const aciertosSos = estado.jugadores?.[jugadorId]?.aciertosSospechas ?? 0;
+  const bonusSos = totalSos > 0 && aciertosSos >= Math.max(1, totalSos - 2) ? 1 : 0;
   return base + bonus + bonusSos;
 }
 
@@ -156,6 +161,24 @@ function jugadorNuevo() {
     regaloVerde: null,
     /* Día en que recogió el último regalo de fogata verde. */
     ultimoRegaloRecogidoDia: 0,
+    /* Avisos privados: lo que te ha pasado, día a día. */
+    avisos: [],
+    /* Sospechas guardadas y aciertos contra el linaje real. */
+    sospechas: {},
+    aciertosSospechas: 0,
+    sospechasDia: 0,
+    /* Día en que se tocó la insignia de cada semidiós: una por día. */
+    sospechasHechas: {},
+    recompensaSospechasDia: 0,
+    augurioSospechasDia: 0,
+    /* Premios de semidioses que aún no se han enseñado al empezar el turno. */
+    recompensasPendientes: [],
+    /* Cristal Revelador: a quién ha mirado y qué linaje real ha visto. */
+    cristalVisto: null,
+    /* Antorcha encendida en el panteón: una sala más para el día siguiente. */
+    bonusSalasManana: 0,
+    /* Caseta falsa del Velo de Nix: donde pareces dormir esta noche. */
+    casetaFalsa: null,
   };
 }
 
@@ -205,23 +228,33 @@ function enSuSala(estado, jugadorId) {
   );
 }
 
+/* La caseta que cuenta de noche: el Velo de Nix pone una falsa, para que quien
+   va a robarte entre en otra caseta y no te encuentre. */
+function casetaNoche(estado, id) {
+  const yo = estado.jugadores?.[id];
+  return yo?.casetaFalsa ?? yo?.escondite ?? null;
+}
+
 /* R121: de momento **la insignia no se cambia**. La que enciendes en el reparto
    (R78) es la que llevas toda la partida; falta decidir la condición. Cuando se
    cierre, basta con poner el flag en true y vuelve la comprobación por día.
-   R80: para presentarse a la validación hay que llevar la insignia real; eso se
-   mira en la Sala Final. */
+   R80: la insignia no cuenta para salir. Si vuelve la comprobación, se hace en
+   `salidaOlimpo`, antes de mirar los altares. */
 const CAMBIO_INSIGNIA = false;
 
 function puedeCambiarFarol(estado, jugadorId) {
+  const yo = estado.jugadores[jugadorId];
   if (estado.final) return { puede: false, motivo: "la partida ha terminado" };
-  if (estado.cambios[jugadorId] === estado.dia) {
-    return { puede: false, motivo: "ya has cambiado de insignia hoy" };
-  }
   const obligado = (estado.fogataRojaObligados ?? []).includes(jugadorId);
   if (obligado) {
     if (estado.jugadores[jugadorId]?.cambioInsigniaPendiente) return { puede: false, motivo: "ya elegiste insignia" };
     return { puede: true, motivo: null };
   }
+  if (estado.cambios[jugadorId] === estado.dia) {
+    return { puede: false, motivo: "ya has cambiado de insignia hoy" };
+  }
+  /* Con 10 dracmas (o más) se permite cambiar de insignia de forma opcional. */
+  if ((yo?.dracmas ?? 0) >= 10) return { puede: true, motivo: null };
   if (!CAMBIO_INSIGNIA) return { puede: false, motivo: "la insignia no se cambia" };
   return { puede: true, motivo: null };
 }
@@ -242,7 +275,6 @@ function diosesEnMesa(estado) {
    la cuenta y dos jugadores no comparten nombre. Los bots se llaman como son. */
 function repartirApodos(estado) {
   estado.apodos ??= {};
-  const bots = new Set(estado.bots ?? []);
   const usados = new Set(Object.values(estado.apodos).filter(Boolean));
   const libres = NOMBRES_GRIEGOS.filter((n) => !usados.has(n));
   for (let i = libres.length - 1; i > 0; i--) {
@@ -250,7 +282,7 @@ function repartirApodos(estado) {
     [libres[i], libres[j]] = [libres[j], libres[i]];
   }
   for (const id of estado.orden) {
-    if (bots.has(id) || estado.apodos[id]) continue;
+    if (estado.apodos[id]) continue;
     const nombre = libres.shift();
     if (nombre) estado.apodos[id] = nombre;
   }
@@ -358,10 +390,22 @@ function nuevoDia(estado) {
   estado.fogatasRojaRevelado = {};
   estado.fogataRojaObligados = [];
 
+  /* Crónica del panteón: quién está en cada casa al empezar el día. */
+  for (const dios of diosesMesaFog) {
+    const gente = estado.orden.filter((id) => (estado.farol?.[id] ?? null) === dios).map((id) => nombreDe(estado, id));
+    if (gente.length) apuntarPanteon(estado, dios, "sala", `En la casa de ${dios}: ${gente.join(", ")}.`);
+  }
+
   /* Fogata verde: el regalo se concede al amanecer a los hijos de las casas
      con fogata verde, y se recoge en la Sala (casa), no en las salas de pruebas. */
+  const verdesVistas = new Set();
   for (const id of estado.orden) {
     const yo = estado.jugadores[id];
+    /* Una acusación por día y por jugador. */
+    if (yo) {
+      yo.acusacion = null;
+      yo.acusacionDia = null;
+    }
     if (!yo || yo.regaloVerde) continue;
     /* Tras recoger un regalo, no se concede otro hasta que pase al menos un
        día: evita que el mismo jugador vuelva a ver el regalo al día siguiente. */
@@ -390,6 +434,10 @@ function nuevoDia(estado) {
     const campo = elegido.campo;
     let faltante = elegido.faltante;
     yo.regaloVerde = { clase, numero: faltante, dios: insignia };
+    if (!verdesVistas.has(insignia)) {
+      verdesVistas.add(insignia);
+      apuntarPanteon(estado, insignia, "fogata", `Fogata verde en la casa de ${insignia}: hay un regalo en el altar.`);
+    }
   }
 
   /* Castigos pendientes del día anterior: se aplican al amanecer. */
@@ -487,6 +535,11 @@ function nuevoDia(estado) {
     yo.llavesSala = [];
     yo.sala = null;
     yo.castigoRecibido = null;
+    /* La Antorcha encendida de noche en el panteón da la sala hoy. */
+    yo.bonusSalas = yo.bonusSalasManana ?? 0;
+    yo.bonusSalasManana = 0;
+    /* El Velo de Nix dura una noche. */
+    yo.casetaFalsa = null;
   }
 }
 
@@ -505,6 +558,7 @@ function cerrarDia(estado, eventos) {
   for (const id of estado.orden) {
     estado.jugadores[id].escondite = null;
     estado.jugadores[id].robo = [];
+    estado.jugadores[id].casetaFalsa = null;
   }
 
   eventos.push({
@@ -522,7 +576,9 @@ function resolverNoche(estado, eventos) {
      cosas la misma noche. Si algún farsante ha marcado a alguien, la noche es
      suya y el monstruo no entra. */
   const hayLadrones = estado.orden.some(
-    (id) => esFarsante(estado, id) && estado.jugadores[id].robo?.length
+    (id) =>
+      (esFarsante(estado, id) || estado.jugadores[id].roboPermitido) &&
+      estado.jugadores[id].robo?.length
   );
   /* Sin ladrones, el monstruo solo sale con un 30 % de probabilidad: el resto
      de las noches son tranquilas. */
@@ -558,7 +614,7 @@ function resolverNoche(estado, eventos) {
       .filter(Boolean),
     /* Tras la noche se revela dónde durmió cada uno. */
     escondites: Object.fromEntries(
-      estado.orden.map((id) => [id, estado.jugadores[id]?.escondite ?? null])
+      estado.orden.map((id) => [id, casetaNoche(estado, id)])
     ),
   };
   estado.mesa ??= { dracmas: 0 };
@@ -587,7 +643,7 @@ function resolverNoche(estado, eventos) {
       /* R117: lo que te llevaste tú del farsante, persona a persona. */
       robadoA: [],
     };
-    if (!visita.includes(yo.escondite)) continue;
+    if (!visita.includes(casetaNoche(estado, id))) continue;
 
     yo.noche.enTuCaseta = true;
     const { robado, bolsa, dracmas } = saquear(yo);
@@ -620,11 +676,11 @@ function resolverNoche(estado, eventos) {
        los que duerman en esas casetas, menos al farsante. */
     const casetasMarcadas = new Set(
       (ladron.robo ?? [])
-        .map((v) => estado.jugadores[v]?.escondite)
+        .map((v) => casetaNoche(estado, v))
         .filter(Boolean)
     );
     const victimas = estado.orden.filter(
-      (o) => o !== id && casetasMarcadas.has(estado.jugadores[o]?.escondite)
+      (o) => o !== id && casetasMarcadas.has(casetaNoche(estado, o))
     );
     /* Sin duplicados. */
     const vistas = new Set();
@@ -643,6 +699,37 @@ function resolverNoche(estado, eventos) {
       ladron.dracmas += robado.dracmas;
       /* Lo que te quitan se apunta también en tu resumen de la noche, para que
          la pantalla del amanecer pueda tachar la pieza en la bolsa. */
+      suyo.noche.robado.cofres.push(...robado.cofres);
+      suyo.noche.robado.llaves.push(...robado.llaves);
+      suyo.noche.robado.objetos.push(...robado.objetos);
+      suyo.noche.robado.dracmas += robado.dracmas;
+      ladron.noche.robadoA.push({ id: victima, nombre: nombreDe(estado, victima), robado });
+      if (robado.cofres.length || robado.llaves.length || robado.dracmas || robado.objetos.length) {
+        eventos.push({
+          tipo: "robo",
+          texto: `${nombreDe(estado, victima)} se despierta con la bolsa revuelta.`,
+          a: victima,
+        });
+      }
+    }
+  }
+
+  /* R47: las Manos de ladrón roban una cosa a cada marcado, persona a persona.
+     No van por casetas: el que las lleva sabe a quién busca. */
+  for (const id of estado.orden) {
+    const ladron = estado.jugadores[id];
+    if (!ladron?.roboPermitido || esFarsante(estado, id)) continue;
+    if (!ladron.robo?.length) continue;
+    for (const victima of ladron.robo) {
+      const suyo = estado.jugadores[victima];
+      if (!suyo || victima === id) continue;
+      const { robado, bolsa, dracmas } = saquear(suyo);
+      suyo.bolsa = bolsa;
+      suyo.dracmas = dracmas;
+      ladron.bolsa.cofres.push(...robado.cofres);
+      ladron.bolsa.llaves.push(...robado.llaves);
+      ladron.bolsa.objetos.push(...robado.objetos);
+      ladron.dracmas += robado.dracmas;
       suyo.noche.robado.cofres.push(...robado.cofres);
       suyo.noche.robado.llaves.push(...robado.llaves);
       suyo.noche.robado.objetos.push(...robado.objetos);
@@ -686,6 +773,8 @@ function amanecer(estado, eventos) {
       estado.farol[id] = yo.cambioInsigniaPendiente;
       estado.cambios[id] = estado.dia + 1;
       yo.cambioInsigniaPendiente = null;
+      apuntarPanteon(estado, estado.farol[id], "insignia", `${nombreDe(estado, id)} ha cambiado su insignia a ${estado.farol[id]}.`, { jugadorId: id });
+      avisar(estado, id, `Tu insignia ha cambiado a ${estado.farol[id]}.`);
       eventos.push({ tipo: "farol", texto: `${nombreDe(estado, id)} cambia su insignia por la de ${estado.farol[id]}.`, a: id });
     }
   }
@@ -714,6 +803,15 @@ function amanecer(estado, eventos) {
 /* Cuando ya ha elegido todo el mundo, la noche se resuelve de una vez: la
    escena del cliente solo la enseña. */
 function cerrarNoche(estado, eventos) {
+  /* Las acusaciones se cierran en cuanto acaba el día, antes de la noche:
+     quien no votó cuenta como abstención. */
+  for (const ac of estado.acusaciones ?? []) {
+    if (ac.resuelta) continue;
+    for (const id of ac.votantes ?? []) {
+      if (ac.votos[id] === undefined) ac.votos[id] = "abstencion";
+    }
+    resolverAcusacion(estado, ac, eventos);
+  }
   /* Fogata azul: por cada casa con fogata azul, los hijos de esa casa ganan +1 sala. */
   for (const dios of estado.fogatasAzul ?? []) {
     for (const id of estado.orden) {
@@ -723,6 +821,7 @@ function cerrarNoche(estado, eventos) {
         yo.bonusSalas = (yo.bonusSalas ?? 0) + 1;
       }
     }
+    apuntarPanteon(estado, dios, "fogata", `Fogata azul en la casa de ${dios}: sus hijos ganan una sala extra.`);
     eventos.push({ tipo: "fogataAzul", texto: `Fogata azul en la sala de ${dios}: los hijos de esa casa ganan una sala extra.` });
   }
   /* Fogata roja: esa noche arde la fogata roja. Al día siguiente, todos los
@@ -730,6 +829,9 @@ function cerrarNoche(estado, eventos) {
   if ((estado.fogatasRoja ?? []).length) {
     estado.farolAjenoObligatorio = true;
     estado.fogataRojaObligados = [...estado.orden];
+    for (const dios of estado.fogatasRoja ?? []) {
+      apuntarPanteon(estado, dios, "fogata", `Fogata roja en la casa de ${dios}. Todos deben cambiar de insignia.`);
+    }
     eventos.push({ tipo: "fogataRoja", texto: `Fogata roja: todos deben cambiar de insignia mañana.` });
   }
   resolverNoche(estado, eventos);
@@ -881,6 +983,37 @@ function puestos(estado) {
   });
 }
 
+/* R57–R61: salir del Olimpo. Se presentan los cinco altares con sus cinco
+   categorías; si la tabla cuadra entera, sales y ganas. Si no, quedas dos días
+   sin poder volver a probar (R59). */
+function salidaOlimpo(estado, jugadorId) {
+  const yo = estado.jugadores?.[jugadorId];
+  if (!yo) return { puede: false, motivo: "no estás en la mesa" };
+  if (estado.final) return { puede: false, motivo: "la partida ha terminado" };
+  if (estado.fase !== "dia") return { puede: false, motivo: "solo se sale de día" };
+  if (turnoDia(estado) !== jugadorId) return { puede: false, motivo: "solo en tu turno" };
+  const fallo = Number(yo.salidaFallidaDia) || 0;
+  if (fallo && estado.dia < fallo + 2) {
+    return {
+      puede: false,
+      motivo: `Tus altares no cuadraron: podrás probar otra vez el día ${fallo + 2}.`,
+      dia: fallo + 2,
+    };
+  }
+  return { puede: true, motivo: null };
+}
+
+/* La tabla que presenta el jugador, celda a celda, contra la solución de la
+   mesa: los cinco altares y las cinco categorías. */
+const CLAVES_ALTAR = ["dios", "objeto", "criatura", "vigilia", "poder"];
+function altaresCuadran(estado, altares) {
+  const solucion = estado.cuadro?.solucion ?? [];
+  if (!solucion.length || !Array.isArray(altares) || altares.length !== solucion.length) return false;
+  const igual = (a, b) =>
+    String(a ?? "").trim().toLocaleLowerCase("es") === String(b ?? "").trim().toLocaleLowerCase("es");
+  return solucion.every((alto, i) => CLAVES_ALTAR.every((clave) => igual(altares[i]?.[clave], alto[clave])));
+}
+
 /* Los bots de Olimpo los mueve el motor, no la plataforma: `turno()` devuelve
    null a propósito —cualquiera puede abrir cofres fuera de turno (R84)—, así
    que la mesa nunca ve un turno de bot que empujar y una partida con bots se
@@ -901,6 +1034,18 @@ function normalizar(estado) {
     const yo = estado.jugadores[id];
     if (yo && !Number.isFinite(yo.entradas)) yo.entradas = yo.entroHoy ? SALAS_POR_DIA : 0;
     if (yo && yo.ultimoRegaloRecogidoDia === undefined) yo.ultimoRegaloRecogidoDia = 0;
+    if (yo && !Array.isArray(yo.avisos)) yo.avisos = [];
+    if (yo && !yo.sospechas) yo.sospechas = {};
+    if (yo && yo.salidaFallidaDia === undefined) yo.salidaFallidaDia = 0;
+    if (yo && !Number.isFinite(yo.aciertosSospechas)) yo.aciertosSospechas = 0;
+    if (yo && !Number.isFinite(yo.sospechasDia)) yo.sospechasDia = 0;
+    if (yo && !yo.sospechasHechas) yo.sospechasHechas = {};
+    if (yo && yo.cristalVisto === undefined) yo.cristalVisto = null;
+    if (yo && !Number.isFinite(yo.bonusSalasManana)) yo.bonusSalasManana = 0;
+    if (yo && yo.casetaFalsa === undefined) yo.casetaFalsa = null;
+    if (yo && !Number.isFinite(yo.recompensaSospechasDia)) yo.recompensaSospechasDia = 0;
+    if (yo && !Number.isFinite(yo.augurioSospechasDia)) yo.augurioSospechasDia = 0;
+    if (yo && !Array.isArray(yo.recompensasPendientes)) yo.recompensasPendientes = [];
     if (yo && yo.regaloVerde === undefined) yo.regaloVerde = null;
     if (yo && yo.castigoRecibido === undefined) yo.castigoRecibido = null;
     if (yo) {
@@ -925,6 +1070,8 @@ function normalizar(estado) {
     if (!Array.isArray(s.contenido.llaves)) s.contenido.llaves = [];
     if (s.hiloRestantes === undefined) s.hiloRestantes = s.hilo ? 3 : 0;
   }
+  if (!Array.isArray(estado.cronicaPanteon)) estado.cronicaPanteon = [];
+  if (estado.ultimaAcusacion === undefined) estado.ultimaAcusacion = null;
   if (estado.fogataAzulDios === undefined) estado.fogataAzulDios = null;
   if (estado.fogataRojaRevelado === undefined) estado.fogataRojaRevelado = null;
   if (!Array.isArray(estado.fogatasRoja)) estado.fogatasRoja = estado.fogataRoja ? [estado.fogataAzulDios].filter(Boolean) : [];
@@ -932,12 +1079,38 @@ function normalizar(estado) {
   if (!Array.isArray(estado.fogatasVerde)) estado.fogatasVerde = estado.fogataVerde ? diosesEnMesa(estado) : [];
   if (!estado.fogatasRojaRevelado) estado.fogatasRojaRevelado = {};
   if (!Array.isArray(estado.fogataRojaObligados)) estado.fogataRojaObligados = [];
+  /* Partidas viejas: si hay fogata roja hoy, todos están obligados. */
+  if ((estado.fogatasRoja ?? []).length > 0 && !(estado.fogataRojaObligados ?? []).length) {
+    estado.fogataRojaObligados = [...(estado.orden ?? [])];
+  }
+  /* El día 1 siempre es fogata amarilla: no hay roja, azul ni verde. Esto
+     limpia las partidas de prueba que se crearon con la roja forzada. */
+  if (estado.dia === 1) {
+    estado.fogatasRoja = [];
+    estado.fogatasAzul = [];
+    estado.fogatasVerde = [];
+    estado.fogataRoja = false;
+    estado.fogataAzul = false;
+    estado.fogataVerde = false;
+    estado.fogataAzulDios = null;
+    estado.fogataRojaObligados = [];
+    estado.farolAjenoObligatorio = false;
+    for (const id of estado.orden ?? []) {
+      const p = estado.jugadores?.[id];
+      if (p) p.cambioInsigniaPendiente = null;
+    }
+  }
   /* Quien ya encendió su insignia conserva el nombre en las mesas viejas. */
   for (const id of estado.orden) if (estado.farol?.[id]) estado.apodosFijos[id] = true;
-  /* Si algún bot se quedó con un nombre de una partida vieja, se devuelve. */
-  for (const id of estado.bots ?? []) delete estado.apodos[id];
+  /* Los bots también llevan nombre griego; no se borra. */
   /* Las mesas viejas también reciben nombre griego al cargar. */
   repartirApodos(estado);
+  /* Crónicas viejas: los bots aparecían como «Bot 1»; se corrigen al nombre griego. */
+  for (const c of estado.cronica ?? []) {
+    if (c?.jugadorId && (estado.bots ?? []).includes(c.jugadorId) && estado.apodos?.[c.jugadorId]) {
+      c.nombre = estado.apodos[c.jugadorId];
+    }
+  }
   /* Mesas viejas que llegaron al día sin farol encendido: cada uno juega con
      la insignia de su linaje, que es la que valdría por defecto. Sin esto la
      mesa veía la inicial del nombre en vez de las insignias. */
@@ -986,7 +1159,9 @@ function accionesEscondite(estado, jugadorId) {
   const yo = estado.jugadores[jugadorId];
   if (!yo || yo.escondite) return [];
   const casetas = CASETAS.map((c) => ({ tipo: "esconderse", caseta: c.id, texto: c.nombre }));
-  if (!esFarsante(estado, jugadorId)) return casetas;
+  const guardar = { tipo: "marcar_sospechas", libre: true, texto: "Guardar sospechas" };
+  /* R47: las Manos de ladrón abren el mismo slot de robo que el farsante. */
+  if (!esFarsante(estado, jugadorId) && !yo.roboPermitido) return [...casetas, guardar];
   const elegidas = yo.robo ?? [];
   /* Las ya marcadas siempre se pueden desmarcar; una tercera no se ofrece. */
   const robar = enSuSala(estado, jugadorId)
@@ -994,7 +1169,7 @@ function accionesEscondite(estado, jugadorId) {
     .map((id) => ({ tipo: "robar", victima: id, texto: `Robar a ${nombreDe(estado, id)}` }));
   /* R123: robar es opcional. Si no marca a nadie, esa noche entra el monstruo,
      así que la caseta se elige siempre. */
-  return [...robar, ...casetas];
+  return [...robar, ...casetas, guardar];
 }
 
 function pendienteDeBot(estado) {
@@ -1043,6 +1218,63 @@ function moverBots(estado) {
   return eventos;
 }
 
+/* Crónica pública del panteón: nunca lleva el nombre del acusador. */
+function apuntarPanteon(estado, dios, tipo, texto, extra = {}) {
+  if (!dios) return;
+  estado.cronicaPanteon ??= [];
+  estado.cronicaPanteon.push({ dia: estado.dia, dios, tipo, texto, ...extra });
+  if (estado.cronicaPanteon.length > 500) estado.cronicaPanteon = estado.cronicaPanteon.slice(-500);
+}
+
+/* Aviso privado: solo lo ve su jugador. */
+function avisar(estado, jugadorId, texto, extra = {}) {
+  const p = estado.jugadores?.[jugadorId];
+  if (!p) return;
+  p.avisos ??= [];
+  p.avisos.push({ dia: estado.dia, texto, ...extra });
+  if (p.avisos.length > 80) p.avisos = p.avisos.slice(-80);
+}
+
+/* Recompensa de semidioses: un cofre o una llave que aún no tengas. */
+function darRecompensaSospechas(estado, jugadorId) {
+  const yo = estado.jugadores?.[jugadorId];
+  if (!yo) return null;
+  const clases = Math.random() < 0.5 ? ["cofres", "llaves"] : ["llaves", "cofres"];
+  for (const clase of clases) {
+    const tiene = new Set([
+      ...(yo.bolsa?.[clase] ?? []),
+      ...(yo.estante?.[clase] ?? []),
+      ...(yo.abiertos ?? []),
+    ].map(String));
+    const reserva = estado.reserva?.[clase] ?? [];
+    const idx = reserva.findIndex((num) => !tiene.has(String(num)));
+    let num = null;
+    if (idx >= 0) {
+      num = reserva.splice(idx, 1)[0];
+    } else {
+      /* Sin piezas en la reserva, se busca una del cuadro que aún no tengas. */
+      const pieza = (estado.cuadro?.[clase] ?? []).find((c) => !tiene.has(String(c.numero)));
+      if (!pieza) continue;
+      num = pieza.numero;
+    }
+    yo.bolsa[clase].push(num);
+    return { clase, numero: num };
+  }
+  return null;
+}
+
+/* Recompensa de semidioses: un augurio que aún no tengas. */
+function darAugurioSospechas(estado, jugadorId) {
+  const yo = estado.jugadores?.[jugadorId];
+  if (!yo) return null;
+  const pistas = estado.cuadro?.pistas ?? [];
+  const abiertos = new Set((yo.cuaderno ?? []).map((c) => c.numero));
+  const pista = pistas.find((p) => !abiertos.has(p.numero));
+  if (!pista) return null;
+  yo.cuaderno.push({ numero: pista.numero, texto: pista.texto, origen: "recompensas" });
+  return pista;
+}
+
 function resolverAcusacion(estado, ac, eventos) {
   const acusadorId = ac.acusador;
   const victimaId = ac.victima;
@@ -1050,6 +1282,39 @@ function resolverAcusacion(estado, ac, eventos) {
   const victima = estado.jugadores[victimaId];
   if (!yo || !victima) { ac.resuelta = true; return; }
   const esTraidor = esFarsante(estado, victimaId);
+  const casa = estado.farol?.[acusadorId] ?? yo.sala ?? null;
+  const nombreAcusador = nombreDe(estado, acusadorId);
+  const nombreVictima = nombreDe(estado, victimaId);
+  /* El acusador cuenta como un voto a favor. Las abstenciones no cuentan:
+     gana la acusación si hay más votos a favor que en contra. */
+  const siVotos = (ac.votantes ?? []).filter((cid) => ac.votos[cid] === "si").length + 1;
+  const noVotos = (ac.votantes ?? []).filter((cid) => ac.votos[cid] === "no").length;
+  const abstVotos = (ac.votantes ?? []).filter((cid) => ac.votos[cid] === "abstencion" || ac.votos[cid] === undefined).length;
+  const votosTexto = `${siVotos} a favor, ${noVotos} en contra, ${abstVotos} abstenciones`;
+  const hayMayoria = siVotos > noVotos;
+  if (!hayMayoria) {
+    ac.resuelta = true;
+    eventos.push({ tipo: "acusacion", texto: `${nombreAcusador} acusa a ${nombreVictima} de traición: la acusación no tiene mayoría y se retira.`, a: acusadorId, victima: victimaId, resultado: "rechazada", acusacion: ac.id });
+    apuntarPanteon(estado, casa, "resolucion", `La acusación contra ${nombreVictima} se retira: ${votosTexto}.`, { acusacion: ac.id, resultado: "rechazada" });
+    avisar(estado, acusadorId, `Tu acusación contra ${nombreVictima} se retiró: ${votosTexto}.`);
+    avisar(estado, victimaId, `${nombreAcusador} te acusó. La acusación se retiró: ${votosTexto}.`);
+    for (const cid of ac.votantes ?? []) {
+      const voto = ac.votos[cid] === "si" ? "a favor" : ac.votos[cid] === "no" ? "en contra" : "te abstuviste";
+      avisar(estado, cid, `En la acusación de ${nombreAcusador} contra ${nombreVictima} ${voto}. No hubo mayoría.`);
+    }
+    estado.ultimaAcusacion = {
+      dia: estado.dia,
+      victima: victimaId,
+      victimaNombre: nombreVictima,
+      resultado: "rechazada",
+      directa: !!ac.directa,
+      casa,
+      cambioVictima: null,
+      expulsion: false,
+      insigniaNueva: null,
+    };
+    return;
+  }
   const tiene = (p) => new Set([...(p.bolsa?.cofres ?? []), ...(p.estante?.cofres ?? []), ...(p.abiertos ?? [])].map(String));
   const quitarArcon = (p, clase, n) => {
     const arr = p.estante?.[clase];
@@ -1075,23 +1340,98 @@ function resolverAcusacion(estado, ac, eventos) {
     }
     return dados;
   };
+  const cant = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+  const cambiosVotantes = [];
   if (esTraidor) {
-    quitarArcon(victima, "cofres", 2);
-    quitarArcon(victima, "llaves", 2);
-    darQueNoTenga(yo, "cofres", 2);
-    darQueNoTenga(yo, "llaves", 2);
+    /* Expulsado de la casa: desde ahora lleva su insignia verdadera. */
+    let expulsion = false;
+    if (estado.farol?.[victimaId] && estado.linaje?.[victimaId] && estado.farol[victimaId] !== estado.linaje[victimaId]) {
+      estado.farol[victimaId] = estado.linaje[victimaId];
+      victima.cambioInsigniaPendiente = null;
+      expulsion = true;
+      eventos.push({ tipo: "expulsion", texto: `${nombreVictima} es expulsado de su casa y llevará su insignia verdadera.`, a: victimaId });
+    }
+    const vc = quitarArcon(victima, "cofres", 2);
+    const vl = quitarArcon(victima, "llaves", 2);
+    const ac2 = darQueNoTenga(yo, "cofres", 2);
+    const al2 = darQueNoTenga(yo, "llaves", 2);
     for (const cid of ac.votantes) {
-      if (ac.votos[cid] !== "si") continue;
       const comp = estado.jugadores[cid];
       if (!comp) continue;
-      darQueNoTenga(comp, "cofres", 1);
-      darQueNoTenga(comp, "llaves", 1);
+      if (ac.votos[cid] === "si") {
+        cambiosVotantes.push({ cid, voto: "si", cofres: darQueNoTenga(comp, "cofres", 1), llaves: darQueNoTenga(comp, "llaves", 1) });
+      } else if (ac.votos[cid] === "no") {
+        cambiosVotantes.push({ cid, voto: "no", cofres: quitarArcon(comp, "cofres", 1), llaves: quitarArcon(comp, "llaves", 1) });
+      }
     }
-    eventos.push({ tipo: "acusacion", texto: `${nombreDe(estado, acusadorId)} acusa a ${nombreDe(estado, victimaId)} de traición: acertó. ${nombreDe(estado, victimaId)} pierde 2 cofres y 2 llaves; ${nombreDe(estado, acusadorId)} gana 2 cofres y 2 llaves; los que votaron sí ganan 1 cofre y 1 llave.`, a: acusadorId, victima: victimaId, resultado: "acierto", acusacion: ac.id });
+    const huboVotos = (ac.votantes ?? []).some((id) => ac.votos[id] === "si" || ac.votos[id] === "no");
+    const cola = ac.directa || !huboVotos ? "" : "; los que votaron sí ganan 1 cofre y 1 llave; los que votaron no pierden 1 cofre y 1 llave";
+    eventos.push({ tipo: "acusacion", texto: `${nombreAcusador} acusa a ${nombreVictima} de traición: acertó. ${nombreVictima} pierde 2 cofres y 2 llaves; ${nombreAcusador} gana 2 cofres y 2 llaves${cola}.`, a: acusadorId, victima: victimaId, resultado: "acierto", acusacion: ac.id });
+    const extra = expulsion ? ` ${nombreVictima} es expulsado de la casa y llevará su insignia verdadera.` : "";
+    apuntarPanteon(estado, casa, "resolucion", `La acusación contra ${nombreVictima} acertó. ${nombreVictima} pierde ${cant(vc, "cofre", "cofres")} y ${cant(vl, "llave", "llaves")}. El acusador gana ${cant(ac2, "cofre", "cofres")} y ${cant(al2, "llave", "llaves")}. ${votosTexto}.${extra}`, { acusacion: ac.id, resultado: "acierto", victima: victimaId });
+    avisar(estado, acusadorId, `Tu acusación contra ${nombreVictima} acertó. Has ganado ${cant(ac2, "cofre", "cofres")} y ${cant(al2, "llave", "llaves")}.`);
+    avisar(estado, victimaId, `${nombreAcusador} te acusó y acertó. Has perdido ${cant(vc, "cofre", "cofres")} y ${cant(vl, "llave", "llaves")}. El acusador gana ${cant(ac2, "cofre", "cofres")} y ${cant(al2, "llave", "llaves")}.${expulsion ? " Te han expulsado de la casa y llevas tu insignia verdadera." : ""}`);
+    for (const c of cambiosVotantes) {
+      const voto = c.voto === "si" ? "a favor" : "en contra";
+      const cambio = c.voto === "si"
+        ? `Has ganado ${cant(c.cofres, "cofre", "cofres")} y ${cant(c.llaves, "llave", "llaves")}.`
+        : `Has perdido ${cant(c.cofres, "cofre", "cofres")} y ${cant(c.llaves, "llave", "llaves")}.`;
+      avisar(estado, c.cid, `En la acusación de ${nombreAcusador} contra ${nombreVictima} votaste ${voto}. ${cambio}`);
+    }
+    estado.ultimaAcusacion = {
+      dia: estado.dia,
+      victima: victimaId,
+      victimaNombre: nombreVictima,
+      resultado: "acierto",
+      directa: !!ac.directa,
+      casa,
+      cambioVictima: { cofres: vc, llaves: vl, signo: -1 },
+      expulsion,
+      insigniaNueva: expulsion ? estado.linaje?.[victimaId] ?? null : null,
+    };
   } else {
-    quitarArcon(yo, "cofres", 2);
-    quitarArcon(yo, "llaves", 2);
-    eventos.push({ tipo: "acusacion", texto: `${nombreDe(estado, acusadorId)} acusa a ${nombreDe(estado, victimaId)} de traición: falló. ${nombreDe(estado, acusadorId)} pierde 2 cofres y 2 llaves.`, a: acusadorId, victima: victimaId, resultado: "fallo", acusacion: ac.id });
+    const vc = darQueNoTenga(victima, "cofres", 1);
+    const vl = darQueNoTenga(victima, "llaves", 1);
+    const ac2 = quitarArcon(yo, "cofres", 2);
+    const al2 = quitarArcon(yo, "llaves", 2);
+    for (const cid of ac.votantes) {
+      const comp = estado.jugadores[cid];
+      if (!comp) continue;
+      if (ac.votos[cid] === "si") {
+        cambiosVotantes.push({ cid, voto: "si", cofres: quitarArcon(comp, "cofres", 1), llaves: quitarArcon(comp, "llaves", 1) });
+      } else if (ac.votos[cid] === "no") {
+        cambiosVotantes.push({ cid, voto: "no", cofres: darQueNoTenga(comp, "cofres", 1), llaves: darQueNoTenga(comp, "llaves", 1) });
+      }
+    }
+    const huboVotos = (ac.votantes ?? []).some((id) => ac.votos[id] === "si" || ac.votos[id] === "no");
+    const cola = ac.directa || !huboVotos ? "" : "; los que votaron sí pierden 1 cofre y 1 llave; los que votaron no ganan 1 cofre y 1 llave";
+    eventos.push({ tipo: "acusacion", texto: `${nombreAcusador} acusa a ${nombreVictima} de traición: falló. ${nombreVictima} gana 1 cofre y 1 llave; ${nombreAcusador} pierde 2 cofres y 2 llaves${cola}.`, a: acusadorId, victima: victimaId, resultado: "fallo", acusacion: ac.id });
+    apuntarPanteon(estado, casa, "resolucion", `La acusación contra ${nombreVictima} falló. ${nombreVictima} gana ${cant(vc, "cofre", "cofres")} y ${cant(vl, "llave", "llaves")}. El acusador pierde ${cant(ac2, "cofre", "cofres")} y ${cant(al2, "llave", "llaves")}. ${votosTexto}.`, { acusacion: ac.id, resultado: "fallo", victima: victimaId });
+    avisar(estado, acusadorId, `Tu acusación contra ${nombreVictima} falló. Has perdido ${cant(ac2, "cofre", "cofres")} y ${cant(al2, "llave", "llaves")}.`);
+    avisar(estado, victimaId, `${nombreAcusador} te acusó y falló. Has ganado ${cant(vc, "cofre", "cofres")} y ${cant(vl, "llave", "llaves")}. El acusador pierde ${cant(ac2, "cofre", "cofres")} y ${cant(al2, "llave", "llaves")}.`);
+    for (const c of cambiosVotantes) {
+      const voto = c.voto === "si" ? "a favor" : "en contra";
+      const cambio = c.voto === "si"
+        ? `Has perdido ${cant(c.cofres, "cofre", "cofres")} y ${cant(c.llaves, "llave", "llaves")}.`
+        : `Has ganado ${cant(c.cofres, "cofre", "cofres")} y ${cant(c.llaves, "llave", "llaves")}.`;
+      avisar(estado, c.cid, `En la acusación de ${nombreAcusador} contra ${nombreVictima} votaste ${voto}. ${cambio}`);
+    }
+    estado.ultimaAcusacion = {
+      dia: estado.dia,
+      victima: victimaId,
+      victimaNombre: nombreVictima,
+      resultado: "fallo",
+      directa: !!ac.directa,
+      casa,
+      cambioVictima: { cofres: vc, llaves: vl, signo: 1 },
+      expulsion: false,
+      insigniaNueva: null,
+    };
+  }
+  /* Quien se abstuvo no gana ni pierde. */
+  for (const cid of ac.votantes ?? []) {
+    if (ac.votos[cid] === "si" || ac.votos[cid] === "no") continue;
+    avisar(estado, cid, `En la acusación de ${nombreAcusador} contra ${nombreVictima} te abstuviste.`);
   }
   ac.resuelta = true;
 }
@@ -1140,6 +1480,10 @@ const olimpo = {
       apodosFijos: {},
       /* Quién ha entrado en cada sala hoy y qué se ha llevado. */
       cronica: [],
+      /* Crónica pública del panteón, por casa y por día. */
+      cronicaPanteon: [],
+      /* Último resultado de acusación, para el aviso de inicio de turno. */
+      ultimaAcusacion: null,
       inicio: 0,
       hechos: [],
       acusaciones: [],
@@ -1182,7 +1526,13 @@ const olimpo = {
 
   /* Para que jugarBots pueda mover bots con delays y persistencia. */
   botPendiente(estado) {
+    normalizar(estado);
     return pendienteDeBot(estado);
+  },
+
+  revivir(estado) {
+    normalizar(estado);
+    return estado;
   },
 
   /* Encender o apagar el modo taller. Las pruebas lo apagan para correr con
@@ -1194,6 +1544,7 @@ const olimpo = {
   },
 
   legales(estado, jugadorId) {
+    normalizar(estado);
     if (estado.final) return [];
     const yo = estado.jugadores[jugadorId];
     if (!yo) return [];
@@ -1243,8 +1594,13 @@ const olimpo = {
     /* Acusar de traición: disponible para todos los que comparten farol, fuera
        de turno, como los objetos. */
     const enSalaAcusar = enSuSala(estado, jugadorId);
-    if (enSalaAcusar.length > 0) {
-      acciones.push({ tipo: "acusar_impostor", libre: true, texto: "Acusar de traición" });
+    if (enSalaAcusar.length > 0 && !esFarsante(estado, jugadorId) && yo.acusacionDia !== estado.dia) {
+      if ((yo.dracmas ?? 0) >= 2) {
+        acciones.push({ tipo: "acusar_impostor", libre: true, texto: "Acusar de traición (mesa, 2 dracmas)" });
+      }
+      if ((yo.dracmas ?? 0) >= 4) {
+        acciones.push({ tipo: "acusar_directo", libre: true, texto: "Acusar de traición (directa, 4 dracmas)" });
+      }
     }
     /* Votar acusaciones pendientes en las que participa. */
     for (const ac of estado.acusaciones ?? []) {
@@ -1260,12 +1616,33 @@ const olimpo = {
       acciones.push({ tipo: "recoger_regalo", libre: true, texto: `Guardar ${r.clase} ${r.numero} en la bolsa` });
     }
 
-    /* Sospechas: si aciertas todos, una sala más al día. */
-    if (!yo.bonusSospechas) {
-      acciones.push({ tipo: "acertar_sospechas", libre: true, texto: "Comprobar sospechas" });
+    /* Sospechas: se guardan en cualquier momento y no gastan turno. */
+    acciones.push({ tipo: "marcar_sospechas", libre: true, texto: "Guardar sospechas" });
+    if ((yo.recompensasPendientes ?? []).length) {
+      acciones.push({ tipo: "ver_recompensas", libre: true, texto: "Ver recompensas" });
+    }
+    if (yo.cristalVisto?.jugadorId) {
+      acciones.push({ tipo: "ver_cristal", libre: true, texto: "Ver el Cristal Revelador" });
+    }
+
+    /* Fogata roja: el cambio obligatorio de insignia está disponible para
+       todos los obligados, aunque no sea su turno, para que puedan elegir
+       antes de pasar la noche. */
+    const obligadoPreTurno = (estado.fogataRojaObligados ?? []).includes(jugadorId);
+    if (obligadoPreTurno && puedeCambiarFarol(estado, jugadorId).puede) {
+      for (const dios of diosesEnMesa(estado)) {
+        if (dios === estado.farol[jugadorId]) continue;
+        acciones.push({ tipo: "cambiar_farol", dios, texto: `Cambiar el farol a ${dios}` });
+      }
     }
 
     if (turnoDia(estado) !== jugadorId) return acciones;
+
+    /* R57–R61: salir del Olimpo. Va antes que las salas porque se puede
+       presentar la tabla sin haber entrado en ninguna, y no gasta jugada. */
+    if (salidaOlimpo(estado, jugadorId).puede) {
+      acciones.push({ tipo: "salir_olimpo", libre: true, texto: "Salir del Olimpo" });
+    }
 
     /* R33: la caseta es lo último del turno. Con las salas del día gastadas,
        el turno no pasa hasta que elijas dónde duermes. */
@@ -1341,10 +1718,11 @@ const olimpo = {
 
     if (puedeCambiarFarol(estado, jugadorId).puede) {
       const obligado = (estado.fogataRojaObligados ?? []).includes(jugadorId);
-      for (const dios of diosesEnMesa(estado)) {
-        if (dios === estado.farol[jugadorId]) continue;
-        if (obligado && dios === estado.linaje?.[jugadorId]) continue;
-        acciones.push({ tipo: "cambiar_farol", dios, texto: `Cambiar el farol a ${dios}` });
+      if (!obligado) {
+        for (const dios of diosesEnMesa(estado)) {
+          if (dios === estado.farol[jugadorId]) continue;
+          acciones.push({ tipo: "cambiar_farol", dios, texto: `Cambiar el farol a ${dios}` });
+        }
       }
     }
 
@@ -1361,6 +1739,7 @@ const olimpo = {
   },
 
   aplicarUno(estado, jugadorId, accion) {
+    normalizar(estado);
     const eventos = [];
     const yo = estado.jugadores[jugadorId];
     if (!yo || estado.final) return { estado, eventos };
@@ -1419,6 +1798,10 @@ const olimpo = {
       if (todosFaroles(estado)) {
         estado.fase = "dia";
         estado.farolAjenoObligatorio = false;
+        for (const dios of diosesEnMesa(estado)) {
+          const gente = estado.orden.filter((id) => (estado.farol?.[id] ?? null) === dios).map((id) => nombreDe(estado, id));
+          if (gente.length) apuntarPanteon(estado, dios, "sala", `En la casa de ${dios}: ${gente.join(", ")}.`);
+        }
         eventos.push({ tipo: "dia", texto: "Los faroles arden: el Olimpo abre sus puertas." });
       }
       return { estado, eventos };
@@ -1457,6 +1840,35 @@ const olimpo = {
       );
 
       if (estado.orden.every((id) => estado.jugadores[id].escondite)) cerrarNoche(estado, eventos);
+      return { estado, eventos };
+    }
+
+    /* R57–R61: salir del Olimpo. Se presenta la tabla entera; si cuadra, la
+       partida termina y sales ganando. Si falla, quedas dos días bloqueado. */
+    if (accion?.tipo === "salir_olimpo") {
+      if (!salidaOlimpo(estado, jugadorId).puede) return { estado, eventos };
+      if (!altaresCuadran(estado, accion.altares)) {
+        yo.salidaFallidaDia = estado.dia;
+        avisar(estado, jugadorId, `El Olimpo no te abre la puerta: tus altares no cuadran. Podrás probar otra vez el día ${estado.dia + 2}.`);
+        eventos.push({
+          tipo: "salida_fallida",
+          texto: `${nombre} presenta sus altares al Olimpo; la puerta no se abre.`,
+        });
+        return { estado, eventos };
+      }
+      /* R61: solo gana el primero que valida. El resto queda detrás, por
+         pistas abiertas, y la partida se cierra al momento. */
+      const demas = puestos(estado).filter((f) => f.jugadorId !== jugadorId);
+      estado.final = {
+        puestos: [
+          { jugadorId, puntos: yo.abiertos.length, puesto: 1 },
+          ...demas.map((f) => ({ ...f, puesto: f.puesto + 1 })),
+        ],
+      };
+      eventos.push({
+        tipo: "salida",
+        texto: `${nombre} presenta la tabla entera y sale del Olimpo: gana la partida.`,
+      });
       return { estado, eventos };
     }
 
@@ -1535,12 +1947,70 @@ const olimpo = {
       return { estado, eventos };
     }
 
-    /* Usar un objeto: se consume de la bolsa y aplica su efecto. */
-    if (accion?.tipo === "acertar_sospechas") {
+    /* El aviso de turno ya ha enseñado los premios: se borran. */
+    if (accion?.tipo === "ver_recompensas") {
+      yo.recompensasPendientes = [];
+      return { estado, eventos };
+    }
+
+    /* El aviso del Cristal ya ha enseñado el linaje: se borra. */
+    if (accion?.tipo === "ver_cristal") {
+      yo.cristalVisto = null;
+      return { estado, eventos };
+    }
+
+    /* Sospechas: cada toque guarda la insignia de ese semidiós al momento. Hay
+       una apuesta por semidiós y día; mañana se puede cambiar una vez. El
+       servidor solo devuelve el número de aciertos, nunca cuáles son. */
+    if (accion?.tipo === "marcar_sospechas" || accion?.tipo === "acertar_sospechas") {
       const sos = accion.sospechas ?? {};
       const otros = estado.orden.filter((id) => id !== jugadorId);
-      const todos = otros.length > 0 && otros.every((id) => sos[id] === estado.linaje?.[id]);
-      if (todos) yo.bonusSospechas = true;
+      yo.sospechas ??= {};
+      yo.sospechasHechas ??= {};
+      let aplicado = false;
+      for (const id of otros) {
+        const dios = sos[id] ?? null;
+        if (!dios) continue;
+        /* Un toque por semidiós al día: el elegido ya no se cambia hasta mañana. */
+        if (yo.sospechasHechas[id] === estado.dia) continue;
+        /* Tocar la insignia que ya tenías no gasta el intento del día. */
+        if (yo.sospechas[id] === dios) continue;
+        yo.sospechas[id] = dios;
+        yo.sospechasHechas[id] = estado.dia;
+        aplicado = true;
+      }
+      if (!aplicado) return { estado, eventos };
+      let aciertos = 0;
+      for (const id of otros) {
+        if (yo.sospechas[id] && yo.sospechas[id] === estado.linaje?.[id]) aciertos++;
+      }
+      yo.aciertosSospechas = aciertos;
+      yo.sospechasDia = estado.dia;
+      /* Los premios salen siempre en los tres últimos aciertos: con 5
+         semidioses, el 3.º (+1 sala), el 4.º (cofre o llave) y el 5.º
+         (augurio); con 8, el 6.º, el 7.º y el 8.º. */
+      const total = otros.length;
+      const inicioPremios = Math.max(1, total - 2);
+      const cofre = Math.max(inicioPremios, total - 1);
+      if (total > 0 && aciertos >= inicioPremios) yo.bonusSospechas = true;
+      if (total > 0 && aciertos >= cofre && yo.recompensaSospechasDia !== estado.dia) {
+        const r = darRecompensaSospechas(estado, jugadorId);
+        if (r) {
+          yo.recompensaSospechasDia = estado.dia;
+          yo.recompensasPendientes ??= [];
+          yo.recompensasPendientes.push({ tipo: r.clase === "cofres" ? "cofre" : "llave", numero: r.numero });
+          avisar(estado, jugadorId, `Recompensa de semidioses: has ganado ${r.clase === "cofres" ? "un cofre" : "una llave"}.`);
+        }
+      }
+      if (total > 0 && aciertos >= total && yo.augurioSospechasDia !== estado.dia) {
+        const pista = darAugurioSospechas(estado, jugadorId);
+        if (pista) {
+          yo.augurioSospechasDia = estado.dia;
+          yo.recompensasPendientes ??= [];
+          yo.recompensasPendientes.push({ tipo: "augurio", numero: pista.numero, texto: pista.texto });
+          avisar(estado, jugadorId, "Recompensa de semidioses: has ganado un augurio.");
+        }
+      }
       return { estado, eventos };
     }
     if (accion?.tipo === "recoger_regalo") {
@@ -1565,10 +2035,17 @@ const olimpo = {
       eventos.push({ tipo: "regalo", texto: `${nombre} recoge un ${r.clase} ${r.numero} del altar.` });
       return { estado, eventos };
     }
-    if (accion?.tipo === "acusar_impostor") {
+    if (accion?.tipo === "acusar_impostor" || accion?.tipo === "acusar_directo") {
       const victimaId = accion.victima;
+      if (esFarsante(estado, jugadorId)) return { estado, eventos };
+      if (yo.acusacionDia === estado.dia) return { estado, eventos };
       if (!enSuSala(estado, jugadorId).includes(victimaId)) return { estado, eventos };
+      const directa = accion.tipo === "acusar_directo";
+      const coste = directa ? 4 : 2;
+      if ((yo.dracmas ?? 0) < coste) return { estado, eventos };
       yo.acusacion = victimaId;
+      yo.acusacionDia = estado.dia;
+      yo.dracmas = (yo.dracmas ?? 0) - coste;
       const companeros = enSuSala(estado, jugadorId).filter((id) => id !== victimaId && id !== jugadorId);
       const ac = {
         id: `ac-${estado.dia}-${Math.floor(Math.random() * 1e9)}`,
@@ -1576,13 +2053,19 @@ const olimpo = {
         victima: victimaId,
         sala: yo.sala,
         votos: {},
-        votantes: companeros,
+        votantes: directa ? [] : companeros,
         resuelta: false,
+        directa,
       };
       estado.acusaciones.push(ac);
-      eventos.push({ tipo: "acusacion_pendiente", texto: `${nombre} acusa a ${nombreDe(estado, victimaId)} de traición.`, a: jugadorId, victima: victimaId, acusacion: ac.id });
-      /* Si no hay votantes, se resuelve al instante. */
-      if (companeros.length === 0) resolverAcusacion(estado, ac, eventos);
+      const casaAcusacion = estado.farol?.[jugadorId] ?? yo.sala ?? null;
+      apuntarPanteon(estado, casaAcusacion, "acusacion", `Se ha abierto una acusación contra ${nombreDe(estado, victimaId)}.`, { acusacion: ac.id, victima: victimaId });
+      avisar(estado, jugadorId, `Has abierto una acusación contra ${nombreDe(estado, victimaId)}.`);
+      avisar(estado, victimaId, `${nombreDe(estado, jugadorId)} te ha acusado de traición.`);
+      for (const cid of ac.votantes) avisar(estado, cid, `${nombreDe(estado, jugadorId)} acusa a ${nombreDe(estado, victimaId)}. Debes votar.`);
+      eventos.push({ tipo: "acusacion_pendiente", texto: `${nombre} acusa a ${nombreDe(estado, victimaId)} de traición${directa ? " (directa)" : ""}.`, a: jugadorId, victima: victimaId, acusacion: ac.id, directa });
+      /* La directa se resuelve al instante; la de mesa, si no hay votantes. */
+      if (directa || companeros.length === 0) resolverAcusacion(estado, ac, eventos);
       return { estado, eventos };
     }
     if (accion?.tipo === "votar_acusacion") {
@@ -1591,14 +2074,26 @@ const olimpo = {
       if (!ac) return { estado, eventos };
       if (!ac.votantes.includes(jugadorId)) return { estado, eventos };
       if (ac.votos[jugadorId] !== undefined) return { estado, eventos };
-      ac.votos[jugadorId] = accion.voto === "si" ? "si" : "no";
-      const todos = ac.votantes.every((id) => ac.votos[id] !== undefined);
-      if (todos) resolverAcusacion(estado, ac, eventos);
+      ac.votos[jugadorId] = accion.voto === "si" ? "si" : accion.voto === "no" ? "no" : "abstencion";
+      const votoTxt = ac.votos[jugadorId] === "si" ? "Has votado a favor" : ac.votos[jugadorId] === "no" ? "Has votado en contra" : "Te has abstenido";
+      avisar(estado, jugadorId, `${votoTxt} en la acusación contra ${nombreDe(estado, ac.victima)}.`);
+      /* La votación sigue abierta hasta el final del día. */
       return { estado, eventos };
     }
     if (accion?.tipo === "usar_objeto") {
       const objeto = String(accion.objeto ?? "");
       const cajas = [yo.bolsa, yo.estante];
+      const tenia = cajas.some((c) => (c.objetos ?? []).includes(objeto));
+      if (!tenia) return { estado, eventos };
+
+      /* Antes de gastar la pieza se mira que la jugada tenga sentido. */
+      const objetivo = String(accion.jugador ?? "");
+      if (objeto === "cristal") {
+        if (!estado.orden.includes(objetivo) || objetivo === jugadorId) return { estado, eventos };
+      }
+      if (objeto === "enmascarar" && !yo.escondite) return { estado, eventos };
+      if (objeto === "hilo" && !accion.sala) return { estado, eventos };
+
       let removed = false;
       for (const caja of cajas) {
         const i = (caja.objetos ?? []).indexOf(objeto);
@@ -1607,7 +2102,17 @@ const olimpo = {
       if (!removed) return { estado, eventos };
 
       if (objeto === "antorcha") {
-        yo.bonusSalas = (yo.bonusSalas ?? 0) + 1;
+        /* R45: la Antorcha se enciende en el día, **antes de la caseta**: da una
+           sala más hoy y el turno vuelve al Olimpo a gastarla. Si ya has
+           elegido caseta, la sala es para mañana. */
+        if (!yo.escondite) {
+          yo.bonusSalas = (yo.bonusSalas ?? 0) + 1;
+          yo.entroHoy = yo.entradas >= salasDelDia(estado, jugadorId);
+          avisar(estado, jugadorId, "Enciendes la Antorcha de Hestia: hoy tienes una sala más.");
+        } else {
+          yo.bonusSalasManana = (yo.bonusSalasManana ?? 0) + 1;
+          avisar(estado, jugadorId, "Enciendes la Antorcha de Hestia: mañana tendrás una sala más.");
+        }
         eventos.push({ tipo: "objeto", texto: `${nombre} enciende la Antorcha de Hestia.`, a: jugadorId });
       } else if (objeto === "manos") {
         yo.roboPermitido = true;
@@ -1618,10 +2123,18 @@ const olimpo = {
         if (sala) { sala.hilo = true; sala.hiloDe = jugadorId; sala.hiloRestantes = 3; }
         eventos.push({ tipo: "objeto", texto: `${nombre} deja el Hilo de Ariadna en la ${sala?.nombre ?? "sala"}.`, a: jugadorId });
       } else if (objeto === "enmascarar") {
-        const caseta = accion.caseta;
-        if (caseta) yo.casetaFalsa = caseta;
+        /* El Velo pone una caseta falsa: quien venga a robarte entra en otra. */
+        const otras = CASETAS.filter((c) => c.id !== yo.escondite);
+        const falsa = otras[Math.floor(Math.random() * otras.length)] ?? null;
+        yo.casetaFalsa = falsa?.id ?? null;
+        if (falsa) {
+          avisar(estado, jugadorId, `El Velo de Nix te cubre: esta noche pareces dormir en ${falsa.nombre}.`);
+        }
         eventos.push({ tipo: "objeto", texto: `${nombre} se cubre con el Velo de Nix.`, a: jugadorId });
       } else if (objeto === "cristal") {
+        const linaje = estado.linaje?.[objetivo] ?? null;
+        yo.cristalVisto = { dia: estado.dia, jugadorId: objetivo, linaje };
+        avisar(estado, jugadorId, `El Cristal Revelador te dice que ${nombreDe(estado, objetivo)} es hijo de ${linaje ?? "un dios que no se deja ver"}.`);
         eventos.push({ tipo: "objeto", texto: `${nombre} mira a través del Cristal Revelador.`, a: jugadorId });
       }
       return { estado, eventos };
@@ -1632,6 +2145,27 @@ const olimpo = {
     /* R33: la caseta cierra el turno. Se elige cuando ya has gastado tus salas
        del día y, hasta que la elijas, el turno no pasa a nadie. El farsante
        marca antes a quién roba (R117). */
+    /* Cerrar una sala bloqueada por el Hilo de Ariadna: no da recompensas,
+       consume el hilo y cuenta como sala gastada. */
+    if (accion?.tipo === "cerrar_sala" && yo.hiloBloqueado) {
+      const salaId = yo.sala;
+      const sala = estado.salas.find((s) => s.id === salaId);
+      if (sala?.hilo && sala.hiloDe !== jugadorId) {
+        sala.hiloRestantes = Math.max(0, (sala.hiloRestantes ?? 3) - 1);
+        if (sala.hiloRestantes <= 0) {
+          sala.hilo = false;
+          sala.hiloDe = null;
+          sala.hiloRestantes = 0;
+        }
+      }
+      yo.entradas += 1;
+      yo.entroHoy = yo.entradas >= salasDelDia(estado, jugadorId);
+      yo.sala = null;
+      yo.hiloBloqueado = false;
+      eventos.push({ tipo: "hilo", texto: `${nombre} no obtiene recompensas: el Hilo de Ariadna bloquea la estancia.`, a: jugadorId });
+      return { estado, eventos };
+    }
+
     if (estado.fase === "dia" && yo.entroHoy) {
       if (accion?.tipo === "robar") {
         if ((!esFarsante(estado, jugadorId) && !yo.roboPermitido) || yo.escondite) return { estado, eventos };
@@ -1677,10 +2211,11 @@ const olimpo = {
       if (!puedeCambiarFarol(estado, jugadorId).puede) return { estado, eventos };
       if (estado.farol[jugadorId] === accion.dios) return { estado, eventos };
       const obligado = (estado.fogataRojaObligados ?? []).includes(jugadorId);
-      if (obligado && accion.dios === estado.linaje?.[jugadorId]) return { estado, eventos };
 
       if (obligado) {
         yo.cambioInsigniaPendiente = accion.dios;
+        apuntarPanteon(estado, accion.dios, "insignia", `${nombre} llevará la insignia de ${accion.dios} mañana.`, { jugadorId });
+        avisar(estado, jugadorId, `Mañana llevarás la insignia de ${accion.dios}.`);
         eventos.push({
           tipo: "farol",
           texto: `${nombre} se compromete a llevar la insignia de ${accion.dios} mañana.`,
@@ -1691,6 +2226,8 @@ const olimpo = {
       estado.farol[jugadorId] = accion.dios;
       estado.cambios[jugadorId] = estado.dia;
       estado.farolDesde[jugadorId] = estado.dia;
+      apuntarPanteon(estado, accion.dios, "insignia", `${nombre} ha cambiado su insignia a ${accion.dios}.`, { jugadorId });
+      avisar(estado, jugadorId, `Tu insignia ha cambiado a ${accion.dios}.`);
       eventos.push({
         tipo: "farol",
         texto: `${nombre} cambia su insignia por la de ${accion.dios}.`,
@@ -1783,6 +2320,16 @@ const olimpo = {
          salas solo jugaba una. La visita sigue viva, pero todavía no se cuenta
          en la crónica: la Sala del Dios no está definida y no puede asomar. */
       visitaPadre(estado, jugadorId, sala);
+
+      /* El Hilo de Ariadna bloquea la entrada: no se juega la prueba ni se
+         recogen recompensas; solo se puede finalizar la visita. */
+      const hiloBloquea = sala.hilo && sala.hiloDe !== jugadorId;
+      if (hiloBloquea) {
+        yo.hiloBloqueado = true;
+        yo.sala = sala.id;
+        eventos.push({ tipo: "hilo", texto: `${nombre} entra en la ${sala.nombre}, pero el Hilo de Ariadna la bloquea: sin recompensas.`, a: jugadorId });
+        return { estado, eventos };
+      }
 
       if (sala.tipo === "pulso") {
         /* Primero el reto: se abre la barra y el botín espera (R93). La sala ya
@@ -2156,6 +2703,10 @@ const olimpo = {
       cofres: estado.cuadro?.cofres ?? [],
       /* La crónica, por días: quién ha entrado en cada sala y qué se llevó. */
       cronica: (estado.cronica ?? []).slice(-400),
+      /* Crónica pública del panteón, por casa y por día. */
+      cronicaPanteon: (estado.cronicaPanteon ?? []).slice(-500),
+      /* Último resultado de acusación, para el aviso de inicio de turno. */
+      ultimaAcusacion: estado.ultimaAcusacion ?? null,
       nombresGriegos: NOMBRES_GRIEGOS,
       /* Las casas con hijos en la mesa: las únicas insignias que se ofrecen. */
       casas: diosesEnMesa(estado),
@@ -2246,6 +2797,7 @@ const olimpo = {
       llavesSala: yo.llavesSala.map((id) => ({ id, nombre: nombreSala(estado, id) })),
       reto,
       saqueo,
+      hiloBloqueado: yo.hiloBloqueado ? { sala: yo.sala, nombre: nombreSala(estado, yo.sala) } : null,
       balanza,
       eco,
       peso,
@@ -2254,6 +2806,8 @@ const olimpo = {
       fogataRojaRevelado: estado.fogataRojaRevelado ?? null,
       fogataRojaObligado: (estado.fogataRojaObligados ?? []).includes(jugadorId),
       cambioInsigniaPendiente: yo.cambioInsigniaPendiente ?? null,
+      /* Avisos privados: lo que te ha pasado, día a día. */
+      avisos: (yo.avisos ?? []).slice(-40),
       fogataAzul: (estado.fogatasAzul ?? []).includes(estado.farol?.[jugadorId] ?? estado.linaje?.[jugadorId]),
       fogataAzulCaseta: estado.fogataAzulCaseta ?? null,
       fogataAzulDios: estado.fogataAzulDios ?? null,
@@ -2266,6 +2820,18 @@ const olimpo = {
       regaloVerde: yo.regaloVerde ?? null,
       farolAjenoObligatorio: !!estado.farolAjenoObligatorio,
       bonusSospechas: !!yo.bonusSospechas,
+      sospechas: yo.sospechas ?? {},
+      aciertosSospechas: yo.aciertosSospechas ?? 0,
+      sospechasDia: yo.sospechasDia ?? 0,
+      /* Semidiós → día en que ya tocaste su insignia. La interfaz cierra el
+         slot hasta mañana. */
+      sospechasHechas: yo.sospechasHechas ?? {},
+      /* R57–R61: si puedes presentar tus altares y salir, o hasta qué día
+         estás bloqueado por un intento fallido. */
+      salidaOlimpo: salidaOlimpo(estado, jugadorId),
+      cristalVisto: yo.cristalVisto ?? null,
+      recompensasPendientes: (yo.recompensasPendientes ?? []).slice(-6),
+      totalSospechas: Math.max(0, (estado.orden?.length ?? 1) - 1),
       /* Depuración de mesa: lo que el reparto ha dejado en cada sala —tipo y
          piezas—, para mirar la organización del día desde el tablero. No viaja
          en `publica` (R31); se quita cuando el diseñador deje de mirarla. */
@@ -2285,7 +2851,12 @@ const olimpo = {
       /* Acusaciones pendientes en las que este jugador debe votar. */
       acusacionesPendientes: (estado.acusaciones ?? [])
         .filter((ac) => !ac.resuelta && ac.votantes.includes(jugadorId) && ac.votos[jugadorId] === undefined)
-        .map((ac) => ({ id: ac.id, acusador: ac.acusador, acusadorNombre: nombreDe(estado, ac.acusador), victima: ac.victima, victimaNombre: nombreDe(estado, ac.victima) })),
+        .map((ac) => ({ id: ac.id, acusador: ac.acusador, acusadorNombre: nombreDe(estado, ac.acusador), victima: ac.victima, victimaNombre: nombreDe(estado, ac.victima), directa: !!ac.directa })),
+      /* Si este jugador es el acusado, lo ve aunque no esté en la sala. */
+      acusadoPor: (estado.acusaciones ?? [])
+        .filter((ac) => !ac.resuelta && ac.victima === jugadorId)
+        .map((ac) => ({ id: ac.id, acusador: ac.acusador, acusadorNombre: nombreDe(estado, ac.acusador) })),
+      acusacionHoy: yo.acusacionDia === estado.dia,
       noche: yo.noche ?? null,
       padreHoy: yo.padreHoy,
       entroHoy: yo.entroHoy,
@@ -2308,6 +2879,7 @@ const olimpo = {
   },
 
   bot(estado, jugadorId) {
+    normalizar(estado);
     const acciones = olimpo.legales(estado, jugadorId);
     if (!acciones.length) return null;
     const votoPendiente = acciones.find((a) => a.tipo === "votar_acusacion");
@@ -2315,6 +2887,23 @@ const olimpo = {
       votoPendiente.voto = Math.random() < 0.5 ? "si" : "no";
       return votoPendiente;
     }
+
+    /* Fogata verde: recoger el regalo disponible antes que nada (no gasta turno). */
+    const recogerRegalo = acciones.find((a) => a.tipo === "recoger_regalo");
+    if (recogerRegalo) return recogerRegalo;
+
+    /* Fogata roja: cambiar de insignia si está obligado, antes de cualquier otra cosa.
+       El cambio obligado deja el compromiso pendiente (no toca `cambios`), así
+       que se prioriza mientras no se haya elegido. */
+    const cambioForzado = acciones.find((a) => a.tipo === "cambiar_farol");
+    const obligadoRojo = (estado.fogataRojaObligados ?? []).includes(jugadorId);
+    if (cambioForzado && obligadoRojo && !estado.jugadores[jugadorId]?.cambioInsigniaPendiente) {
+      return cambioForzado;
+    }
+
+    /* Agradecer al padre si ha visitado. */
+    const agradecer = acciones.find((a) => a.tipo === "agradecer_padre");
+    if (agradecer) return agradecer;
 
     if (estado.fase === "farol") {
       const linaje = estado.linaje[jugadorId];
@@ -2397,12 +2986,6 @@ const olimpo = {
     const llaves = acciones.filter((a) => a.tipo === "comprar_llave");
     if (llaves.length && Math.random() < 0.6) {
       return llaves[Math.floor(Math.random() * llaves.length)];
-    }
-
-    /* Si la fogata roja obliga a este bot a cambiar de insignia, lo hace. */
-    const cambioForzado = acciones.find((a) => a.tipo === "cambiar_farol");
-    if (cambioForzado && (estado.fogataRojaObligados ?? []).includes(jugadorId) && estado.cambios?.[jugadorId] !== estado.dia) {
-      return cambioForzado;
     }
 
     return acciones.find((a) => a.tipo === "ahorrar") ?? acciones[0];

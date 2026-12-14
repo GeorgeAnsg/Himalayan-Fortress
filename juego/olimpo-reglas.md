@@ -58,10 +58,11 @@ Marcas: `[CERRADA]` · `[PROPUESTA]` · `[ABIERTA]`
   se retiró porque deshacía las casas cada mañana (R121). La insignia no toca el
   linaje: cuando llegue la validación final (R57/R58), allí se reclama el
   linaje, no el farol.
-- **R80 [CERRADA]** Para presentarse a la validación final hay que llevar **la
-  insignia real**: si vas de farol, tendrás que cambiarte antes (R79, un cambio
-  al día). El farol sirve para tratar y para informarse, no para ganar de
-  incógnito.
+- **R80 [CERRADA, revisada]** Por ahora **la insignia no cuenta para salir**:
+  la puerta del Olimpo mira solo la tabla, no el farol. Se puede presentar y
+  ganar llevando una insignia ajena. La versión anterior —pedir la insignia
+  real— queda aparcada hasta que se cierre el cambio de insignia (R121). Si
+  vuelve, se comprueba en el botón **Salir del Olimpo**, antes de los altares.
 
 ## 2. La matriz (acertijo de Einstein)
 
@@ -323,13 +324,19 @@ Marcas: `[CERRADA]` · `[PROPUESTA]` · `[ABIERTA]`
 
 ## 10. Sala Final y final de partida
 
-- **R57 [CERRADA]** Se acude a la Sala Final y se presenta la combinación ganadora
-  para el reconocimiento del linaje.
+- **R57 [CERRADA, revisada]** Se acude a la Sala Final y se presenta la combinación ganadora
+  para el reconocimiento del linaje. En el motor es el botón **Salir del Olimpo**,
+  que sale en tu turno, junto a «Realizar pruebas». Comprueba la tabla entera —los
+  cinco altares y sus cinco categorías— y no gasta jugada. La insignia no se
+  comprueba (R80).
+- **R57b [CERRADA]** La salida se pide **en el Olimpo, en tu turno**, no dentro de
+  una sala. Si la tabla no está completa, el botón no deja presentarla.
 - **R58 [CERRADA]** Acierto = victoria. Fallo por pista falsa = rechazo y
   penalización.
-- **R59 [CERRADA]** Fallar la validación cuesta **la noche**: no se puede volver
-  a intentar hasta el amanecer siguiente. Sin coste material: en una partida sin
-  tope de días el precio es el tiempo perdido, y con él la carrera.
+- **R59 [CERRADA, revisada]** Fallar la validación cuesta **dos días**: si fallas
+  el día 5, puedes volver a probar el día 7. Sin coste material: en una partida
+  sin tope de días el precio es el tiempo perdido, y con él la carrera. El aviso
+  privado dice hasta qué día estás bloqueado, y la mesa ve que alguien lo intentó.
 - **R60 [CERRADA]** **No hay número fijo de jornadas**: la partida dura hasta
   que alguien sale. El contador de días es solo reloj, y sirve de desempate si
   hiciera falta. Con esto desaparece el andamio de cuatro días de R65.
@@ -914,11 +921,12 @@ nueva para R17, si te parece:
       mentira hay que sostenerla hasta el final.
     - **Solo cuando te desenmascaran** —Cristal (R45) o fogata roja (R120)—.
       Entonces el cambio es una rendición, no una jugada, y sirve para volver a
-      la casa propia antes de validar (R80).
+      la casa propia antes de validar, si R80 vuelve a pedir la insignia real.
     - **Cambiar cuesta la entrada del día.** Se puede, pero ese día no abres sala.
-  - **Consecuencia abierta:** sin ningún cambio, ir de farol deja **fuera de la
-    validación** (R80) para siempre. Se resuelve al cerrar la condición —lo más
-    probable, con la segunda: volver a la casa propia al quedar en evidencia—.
+  - **Consecuencia abierta:** si R80 vuelve a pedir la insignia real, sin ningún
+    cambio ir de farol deja **fuera de la validación** para siempre. Se resuelve
+    al cerrar la condición —lo más probable, con la segunda: volver a la casa
+    propia al quedar en evidencia—.
   - En el motor está apagado con `CAMBIO_INSIGNIA = false` (`olimpo.js`).
 - **R123 [CERRADA]** **O monstruo o ladrones, nunca las dos cosas.** Si esa
   noche **algún farsante ha marcado a alguien** para robar, **el monstruo no
@@ -942,8 +950,8 @@ nueva para R17, si te parece:
   insignia ajena; el cambio es efectivo al amanecer siguiente (R86).
   - **Sin cerrar, y no se programa todavía:** qué pasa justo después. Dos
     caminos apuntados: **votar echarlo** de la sala esa noche, o **votar
-    obligarlo a llevar su insignia real** el día siguiente (que es lo que R80 ya
-    exige para validar). Se elige cuando se pruebe en mesa.
+    obligarlo a llevar su insignia real** el día siguiente (lo que R80 pedía
+    antes de aparcarse). Se elige cuando se pruebe en mesa.
   - **Revisada por R123:** la fogata no impide que esa noche haya robos; el
     monstruo, en cambio, no sale si alguien roba.
   - Convive con el monstruo (R108): son dos cosas distintas y pueden caer la
