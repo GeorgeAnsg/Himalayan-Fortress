@@ -892,6 +892,32 @@ const CSS = `
 /* El aviso de turno: lo primero del día y hay que cerrarlo. */
 .ol-turno-modal{--oro:#e6c169;--oro-suave:rgba(230,193,105,.35);position:fixed;inset:0;z-index:220;display:grid;place-items:center;padding:24px 16px;background:radial-gradient(circle at 50% 28%,rgba(230,193,105,.16),transparent 62%),rgba(6,5,4,.9)}
 .ol-turno-modal[hidden]{display:none}
+.ol-veredicto-modal{z-index:240}
+.ol-veredicto-modal .ol-turno-caja{max-width:380px}
+.ol-veredicto-card{margin:10px 0;padding:11px 10px;border-radius:10px;border:1px solid rgba(231,122,90,.45);background:rgba(231,122,90,.08);text-align:center}
+.ol-veredicto-card.ol-veredicto-acierto{border-color:rgba(127,176,105,.55);background:rgba(127,176,105,.1)}
+.ol-veredicto-card.ol-veredicto-fallo{border-color:rgba(231,122,90,.55);background:rgba(231,122,90,.1)}
+.ol-veredicto-card.ol-veredicto-retirada{border-color:rgba(242,234,221,.25);background:rgba(242,234,221,.05)}
+.ol-veredicto-tipo{margin:0 0 3px;font:600 8.5px/1 -apple-system,system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:rgba(242,234,221,.55)}
+.ol-veredicto-res{margin:0 0 5px;font:700 16px/1.1 ui-serif,Georgia,serif;color:#e6c169}
+.ol-veredicto-acierto .ol-veredicto-res{color:#9fd18a}
+.ol-veredicto-fallo .ol-veredicto-res{color:#ef9a82}
+.ol-veredicto-texto{margin:0;font:500 12px/1.45 -apple-system,system-ui,sans-serif;color:#f2eadd}
+.ol-veredicto-votos{margin:6px 0 0;font:400 10.5px/1.35 -apple-system,system-ui,sans-serif;color:rgba(242,234,221,.55)}
+.ol-veredicto-sin{margin:6px 0 0;font:400 11px/1.35 -apple-system,system-ui,sans-serif;color:rgba(242,234,221,.65)}
+.ol-veredicto-cambio{margin:9px 0 0;padding:8px 6px;border-radius:8px;border:1px solid rgba(242,234,221,.14);background:rgba(0,0,0,.28)}
+.ol-veredicto-cambio.gana{border-color:rgba(127,176,105,.5);background:rgba(127,176,105,.12)}
+.ol-veredicto-cambio.pierde{border-color:rgba(196,85,63,.55);background:rgba(196,85,63,.13)}
+.ol-veredicto-cambio-tit{margin:0 0 6px;font:700 9.5px/1 -apple-system,system-ui,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:rgba(242,234,221,.7)}
+.ol-veredicto-cambio.gana .ol-veredicto-cambio-tit{color:#9fd18a}
+.ol-veredicto-cambio.pierde .ol-veredicto-cambio-tit{color:#ef9a82}
+.ol-veredicto-piezas{display:flex;flex-wrap:wrap;justify-content:center;gap:7px}
+.ol-veredicto-pieza{position:relative;width:50px;height:50px;flex:0 0 auto;border-radius:9px;overflow:hidden;border:1px solid rgba(230,193,105,.35);background:#000;display:grid;place-items:center}
+.ol-veredicto-pieza img{display:block;width:88%;height:88%;object-fit:contain;mix-blend-mode:screen}
+.ol-veredicto-pieza b{position:absolute;right:3px;bottom:2px;font:700 8px/1 ui-monospace,SFMono-Regular,monospace;color:#f2d878;text-shadow:0 1px 2px #000}
+.ol-veredicto-pieza-vacia{font:600 8px/1.1 -apple-system,system-ui,sans-serif;color:rgba(242,234,221,.7)}
+.ol-veredicto-insignia{display:flex;align-items:center;justify-content:center;gap:7px;margin:8px 0 0;font:600 10px/1.2 -apple-system,system-ui,sans-serif;color:rgba(242,234,221,.8)}
+.ol-veredicto-insignia img{display:block;width:40px;height:40px;object-fit:contain}
 .ol-turno-caja{width:100%;max-width:360px;max-height:calc(100dvh - 48px);overflow:auto;padding:22px 18px 18px;border-radius:16px;border:1px solid var(--oro-suave);background:linear-gradient(170deg,#241e17,#141110);box-shadow:0 24px 60px rgba(0,0,0,.72);text-align:center}
 .ol-turno-kicker{margin:0 0 6px;font:600 9px/1 -apple-system,system-ui,"Segoe UI",Roboto,Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:rgba(242,234,221,.55)}
 .ol-turno-tit{margin:0 0 14px;font:600 26px/1.05 ui-serif,Georgia,serif;color:var(--oro)}
@@ -2220,22 +2246,14 @@ export function pintar(contenedor, { publica, privada: privadaOriginal, jugadore
   /* Con el farol ya encendido la mesa solo espera a los demás: el linaje y el
      selector se esconden hasta que todos entran en el Olimpo. */
   const soloEspera = enFarol && !!privada?.insignia;
-  /* La lista de espera va desordenada: si saliera en el orden de la selección
-     daría pista de las casas. Se baraja por la semilla del día (estable, no
-     salta con cada repintado) y tú vas siempre primero. */
+  /* La lista de espera sigue el orden del día: empieza por quien va a jugar
+     primero y sigue hacia adelante, igual que los turnos. */
   const ordenEspera = (lista) => {
-    const semilla = String(p.semilla ?? p.dia ?? 1);
-    const peso = (id) => {
-      let h = 2166136261;
-      for (const c of `${semilla}:${id}`) {
-        h ^= c.charCodeAt(0);
-        h = Math.imul(h, 16777619);
-      }
-      return h >>> 0;
-    };
-    const yo = lista.filter((j) => j.id === tu);
-    const otros = lista.filter((j) => j.id !== tu).sort((a, b) => peso(a.id) - peso(b.id));
-    return [...yo, ...otros];
+    const ids = Array.isArray(p.ordenHoy) && p.ordenHoy.length
+      ? p.ordenHoy
+      : lista.map((j) => j.id);
+    const porId = new Map(lista.map((j) => [j.id, j]));
+    return ids.map((id) => porId.get(id)).filter(Boolean);
   };
   /* R33: la caseta se elige dentro del turno, en cuanto has gastado tus salas
      del día; hasta que la eliges, el turno no pasa. La fase "escondite" queda
@@ -2410,7 +2428,15 @@ ${pasosGuia
   if (privada?.insigniaFalsa && hayGenteEnSala) {
     pasosAcciones.push({ etiqueta: "A quién robo", hecho: marcados > 0, ahora: !!casetaNoche && !marcados });
   }
-  if (hayGenteEnSala) {
+  const acusadosHoy = new Set(privada?.acusadosHoy ?? []);
+  const hayGenteAcusable = semidioses.some(
+    (j) =>
+      j.id !== tu &&
+      !acusadosHoy.has(j.id) &&
+      j.insignia &&
+      String(j.insignia).toLowerCase() === String(insigniaActual ?? "").toLowerCase()
+  );
+  if (hayGenteAcusable) {
     pasosAcciones.push({ etiqueta: "Entre hermanos", hecho: !!privada?.acusacionHoy, ahora: false });
   }
   const acusPendientesAcc = privada?.acusacionesPendientes ?? [];
@@ -3311,7 +3337,7 @@ ${pasosAcciones
                   const robarAccion = robos.find((a) => a.victima === j.id);
                   const marcado = yaRobo.includes(j.id);
                   const robarAttr = robarAccion ? ` data-robar="${esc(j.id)}"` : "";
-                  const acusable = acusarDisponible && j.id !== tu;
+                  const acusable = acusarDisponible && j.id !== tu && !acusadosHoy.has(j.id);
                   const acusarAttr = acusable ? ` data-acusar="${esc(j.id)}"` : "";
                   const slotAccionAttr = j.id !== tu ? ` data-slot-accion="${esc(j.id)}"` : "";
                   return `<div class="ol-sala-slot ${i % 2 ? "der" : "izq"}${j.hecho ? "" : " pendiente"}${robarAccion ? " ol-sala-slot-robar" : ""}${marcado ? " ol-sala-slot-robar-on" : ""}${acusable ? " ol-sala-slot-acusar" : ""}"${robarAttr}${acusarAttr}${slotAccionAttr} style="bottom:${58 + Math.floor(i / 2) * 96}px">
@@ -3338,7 +3364,7 @@ ${pasosAcciones
         </div>` : ""}
         ${privada?.entroHoy && (!privada?.fogataRojaObligado || !!privada?.cambioInsigniaPendiente) ? `<div style="padding:8px;border:1px solid rgba(230,193,105,.3);border-radius:8px;background:rgba(230,193,105,.06);">
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-                ${hayGenteEnSala && !privada?.acusacionHoy && !privada?.insigniaFalsa ? `<button class="ol-parar" type="button" data-abrir-acusar style="width:100%;height:45px;font-size:14px;position:relative;">Acusar<span style="position:absolute;top:50%;transform:translateY(-50%);right:15px;display:inline-flex;align-items:center;gap:2.4px;padding:3px 6px;border-radius:10.8px;background:rgba(0,0,0,.6);color:#fff;font:700 11px/1 ui-sans-serif,system-ui,sans-serif;"><img src="/app/juegos/olimpo/img/ui/dracma.png" alt="" style="width:14.4px;height:14.4px;object-fit:contain;" />2</span></button>` : `<div></div>`}
+                ${hayGenteAcusable && !privada?.acusacionHoy && !privada?.insigniaFalsa ? `<button class="ol-parar" type="button" data-abrir-acusar style="width:100%;height:45px;font-size:14px;position:relative;">Acusar<span style="position:absolute;top:50%;transform:translateY(-50%);right:15px;display:inline-flex;align-items:center;gap:2.4px;padding:3px 6px;border-radius:10.8px;background:rgba(0,0,0,.6);color:#fff;font:700 11px/1 ui-sans-serif,system-ui,sans-serif;"><img src="/app/juegos/olimpo/img/ui/dracma.png" alt="" style="width:14.4px;height:14.4px;object-fit:contain;" />2</span></button>` : `<div></div>`}
                 ${[...(bolsa?.objetos ?? []), ...(estante?.objetos ?? [])].length ? `<button class="ol-parar" type="button" data-usar-objeto style="width:100%;height:45px;font-size:14px;">Usar objeto</button>` : `<div></div>`}
               </div>
               ${(privada?.acusacionesPendientes ?? []).length ? `<div style="margin-top:8px;display:flex;justify-content:center;"><button class="ol-parar ol-llevar" type="button" data-abrir-votar>Votar acusación</button></div>` : ""}
@@ -3840,7 +3866,7 @@ ${pasosAcciones
       if (lista) {
         lista.innerHTML = "";
         for (const j of enLaSala) {
-          if (j.id === tu) continue;
+          if (j.id === tu || acusadosHoy.has(j.id)) continue;
           const btn = document.createElement("button");
           btn.type = "button";
           btn.style.cssText = "display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 4px;border-radius:10px;border:.5px solid rgba(230,193,105,.4);background:rgba(12,9,7,.62);cursor:pointer;color:rgba(242,234,221,.9);font:600 9px/1.1 -apple-system,system-ui,sans-serif;";
@@ -3879,7 +3905,7 @@ ${pasosAcciones
       if (lista) {
         lista.innerHTML = "";
         /* Acusar de traición. */
-        if (acusarDisponible && victimaId !== tu) {
+        if (acusarDisponible && victimaId !== tu && !acusadosHoy.has(victimaId)) {
           const btn = document.createElement("button");
           btn.className = "ol-parar ol-llevar";
           btn.type = "button";
@@ -5252,45 +5278,6 @@ ${pasosAcciones
           <li><b>2</b><span>Pasa por el Panteón y haz sus acciones.</span></li>
           <li><b>3</b><span>Elige en qué caseta pasas la noche.</span></li>
         </ol>
-        ${p.ultimaAcusacion && !p.ultimaAcusacion.directa && p.ultimaAcusacion.dia >= (p.dia ?? 1) - 1 ? (() => {
-          const ua = p.ultimaAcusacion;
-          const limpiar = (t) => String(t ?? "").replace(/[&<>\"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-          const casa = limpiar(ua.casa ?? "tu sala");
-          const esVictima = tu === ua.victima;
-          const cambio = ua.cambioVictima ?? null;
-          const cambioPersonal = (c) => {
-            const partes = [];
-            if (c.cofres) partes.push(`${Math.abs(c.cofres)} ${Math.abs(c.cofres) === 1 ? "cofre" : "cofres"}`);
-            if (c.llaves) partes.push(`${Math.abs(c.llaves)} ${Math.abs(c.llaves) === 1 ? "llave" : "llaves"}`);
-            if (!partes.length) return "No has ganado ni perdido cofres ni llaves.";
-            return `Has ${c.signo > 0 ? "ganado" : "perdido"} ${partes.join(" y ")}.`;
-          };
-          let texto;
-          if (ua.resultado === "acierto") {
-            if (esVictima) {
-              texto = ua.expulsion
-                ? `Te han expulsado de la sala de ${casa}. Ahora llevas la insignia de ${limpiar(ua.insigniaNueva ?? "tu padre")}.`
-                : `La votación contra ti acertó. Sigues en la sala de ${casa}.`;
-            } else {
-              texto = ua.expulsion
-                ? `Se ha expulsado a ${limpiar(ua.victimaNombre)} de la sala de ${casa}.`
-                : `La votación contra ${limpiar(ua.victimaNombre)} acertó. Sigue en la sala de ${casa}.`;
-            }
-          } else if (ua.resultado === "fallo") {
-            texto = esVictima
-              ? `La votación contra ti falló. Sigues en la sala de ${casa}.`
-              : `La votación contra ${limpiar(ua.victimaNombre)} falló. Sigue en la sala de ${casa}.`;
-          } else {
-            texto = esVictima
-              ? `La votación contra ti se retiró. Sigues en la sala de ${casa}.`
-              : `La votación contra ${limpiar(ua.victimaNombre)} se retiró.`;
-          }
-          if (esVictima && cambio) texto += ` ${cambioPersonal(cambio)}`;
-          return `<div style="margin:12px 0 10px;padding:10px;border:1px solid rgba(231,122,90,.5);border-radius:8px;background:rgba(231,122,90,.1);text-align:center;">
-            <p style="margin:0 0 6px;font:700 10px/1 -apple-system,system-ui,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#f0a08a;">Votación del panteón</p>
-            <p style="margin:0;font:600 12px/1.45 -apple-system,system-ui,sans-serif;color:#f2eadd;">${texto}</p>
-          </div>`;
-        })() : ""}
         ${(privada?.recompensasPendientes ?? []).length ? `<div style="margin:12px 0 10px;padding:10px;border:1px solid rgba(230,193,105,.45);border-radius:8px;background:rgba(230,193,105,.08);text-align:center;">
           <p style="margin:0 0 8px;font:700 10px/1 -apple-system,system-ui,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#e6c169;">Recompensas de semidioses</p>
           <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px;">
@@ -5327,6 +5314,115 @@ ${pasosAcciones
     } else {
       /* Cerrado o fuera de tu turno: no deja el velo por encima del tablero. */
       turnoModal.hidden = true;
+    }
+
+    /* El veredicto de una acusación se enseña al entrar, sea o no tu turno,
+       antes de que puedas ver el cambio de insignia sin explicación. Es el
+       mismo modal para la acusación directa y para la de mesa, con las piezas
+       que ganas o pierdes pintadas como en la bolsa. */
+    let veredictoModal = contenedor.querySelector("#ol-veredicto-modal");
+    if (!veredictoModal) {
+      veredictoModal = document.createElement("div");
+      veredictoModal.id = "ol-veredicto-modal";
+      veredictoModal.className = "ol-turno-modal ol-veredicto-modal";
+      contenedor.appendChild(veredictoModal);
+    }
+    const veredictos = privada?.veredictosPendientes ?? [];
+    if (veredictos.length && !resultado && !sandbox) {
+      const listaPiezas = (cambio) => {
+        if (!cambio) return "";
+        const piezas = (valor) =>
+          Array.isArray(valor)
+            ? valor
+            : Array.from({ length: Math.max(0, Number(valor) || 0) }, () => null);
+        const cofres = piezas(cambio.cofres);
+        const llaves = piezas(cambio.llaves);
+        if (!cofres.length && !llaves.length) return "";
+        const ficha = (tipo, n) => `<span class="ol-veredicto-pieza">
+          ${n != null
+            ? `<img src="/app/juegos/olimpo/img/cofres-y-llaves/${tipo}-${String(n).padStart(2, "0")}.webp" alt="${tipo === "cofre" ? "cofre" : "llave"} ${n}" width="64" height="64" loading="lazy" onerror="this.style.display='none'" />`
+            : `<span class="ol-veredicto-pieza-vacia">${tipo === "cofre" ? "Cofre" : "Llave"}</span>`}
+          ${n != null ? `<b>${n}</b>` : ""}
+        </span>`;
+        return [
+          ...cofres.map((n) => ficha("cofre", n)),
+          ...llaves.map((n) => ficha("llave", n)),
+        ].join("");
+      };
+      const tarjetas = veredictos.map((v) => {
+        const casa = esc(v.casa ?? "tu sala");
+        const nombreAc = esc(v.acusadorNombre ?? "");
+        const nombreVi = esc(v.victimaNombre ?? "");
+        let texto = "";
+        if (v.rol === "victima") {
+          if (v.resultado === "acierto") {
+            texto = v.expulsion
+              ? `Te han expulsado de la sala de ${casa}. Conservas tu insignia actual hasta el amanecer; entonces llevarás la de ${esc(v.insigniaNueva ?? "tu padre")}.`
+              : `La acusación contra ti acertó. Sigues en la sala de ${casa}.`;
+          } else if (v.resultado === "fallo") {
+            texto = `La acusación contra ti falló. Sigues en la sala de ${casa}.`;
+          } else {
+            texto = `La acusación contra ti se retiró. Sigues en la sala de ${casa}.`;
+          }
+        } else if (v.rol === "acusador") {
+          if (v.resultado === "acierto") {
+            texto = v.expulsion
+              ? `Tu acusación contra ${nombreVi} acertó. ${nombreVi} es expulsado de la sala de ${casa}; al amanecer llevará su insignia verdadera.`
+              : `Tu acusación contra ${nombreVi} acertó.`;
+          } else if (v.resultado === "fallo") {
+            texto = `Tu acusación contra ${nombreVi} falló.`;
+          } else {
+            texto = `Tu acusación contra ${nombreVi} se retiró: no hubo mayoría.`;
+          }
+        } else {
+          const voto = v.miVoto === "si" ? "a favor" : v.miVoto === "no" ? "en contra" : "";
+          if (!voto) {
+            texto = `Te abstuviste en la acusación de ${nombreAc} contra ${nombreVi}.`;
+          } else {
+            const res = v.resultado === "acierto" ? "acertó" : v.resultado === "fallo" ? "falló" : "se retiró";
+            texto = `Votaste ${voto} en la acusación de ${nombreAc} contra ${nombreVi}. La acusación ${res}.`;
+          }
+        }
+        const resTitulo = v.resultado === "acierto" ? "Acierto" : v.resultado === "fallo" ? "Fallo" : "Retirada";
+        const resClase = v.resultado === "acierto" ? "acierto" : v.resultado === "fallo" ? "fallo" : "retirada";
+        const signo = v.cambio?.signo ?? 0;
+        const piezas = listaPiezas(v.cambio);
+        const cambioHtml = piezas
+          ? `<div class="ol-veredicto-cambio ${signo > 0 ? "gana" : signo < 0 ? "pierde" : ""}">
+              <p class="ol-veredicto-cambio-tit">${signo > 0 ? "Ganas" : signo < 0 ? "Pierdes" : "Cambio"}</p>
+              <div class="ol-veredicto-piezas">${piezas}</div>
+            </div>`
+          : v.cambio
+            ? `<p class="ol-veredicto-sin">No has ganado ni perdido cofres ni llaves.</p>`
+            : "";
+        const insigniaHtml = v.expulsion && v.insigniaNueva
+          ? `<div class="ol-veredicto-insignia">
+              <img src="${insigniaDe(v.insigniaNueva)}" alt="Insignia de ${esc(v.insigniaNueva)}" width="48" height="48" onerror="this.style.display='none'" />
+              <span>Insignia de ${esc(v.insigniaNueva)}</span>
+            </div>`
+          : "";
+        return `<div class="ol-veredicto-card ol-veredicto-${resClase}">
+          <p class="ol-veredicto-tipo">${v.directa ? "Acusación directa · 4 dracmas" : "Acusación de mesa · 2 dracmas"}</p>
+          <p class="ol-veredicto-res">${resTitulo}</p>
+          <p class="ol-veredicto-texto">${texto}</p>
+          ${insigniaHtml}
+          ${cambioHtml}
+          ${v.votos && !v.directa ? `<p class="ol-veredicto-votos">${esc(v.votos)}</p>` : ""}
+        </div>`;
+      }).join("");
+      veredictoModal.innerHTML = `<div class="ol-turno-caja">
+        <p class="ol-turno-kicker">Día ${p.dia ?? 1} · panteón</p>
+        <h2 class="ol-turno-tit">Veredicto</h2>
+        ${tarjetas}
+        <button class="ol-parar ol-turno-empezar" type="button" data-veredicto-cerrar>Entendido</button>
+      </div>`;
+      veredictoModal.hidden = false;
+      veredictoModal.querySelector("[data-veredicto-cerrar]")?.addEventListener("click", () => {
+        veredictoModal.hidden = true;
+        alAccion({ tipo: "cerrar_veredictos" });
+      });
+    } else {
+      veredictoModal.hidden = true;
     }
   }
 

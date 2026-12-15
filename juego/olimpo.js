@@ -173,6 +173,8 @@ function jugadorNuevo() {
     augurioSospechasDia: 0,
     /* Premios de semidioses que aún no se han enseñado al empezar el turno. */
     recompensasPendientes: [],
+    /* Veredictos de acusaciones que aún no se han enseñado al jugador. */
+    veredictosPendientes: [],
     /* Cristal Revelador: a quién ha mirado y qué linaje real ha visto. */
     cristalVisto: null,
     /* Antorcha encendida en el panteón: una sala más para el día siguiente. */
@@ -245,11 +247,9 @@ const CAMBIO_INSIGNIA = false;
 function puedeCambiarFarol(estado, jugadorId) {
   const yo = estado.jugadores[jugadorId];
   if (estado.final) return { puede: false, motivo: "la partida ha terminado" };
+  if (estado.jugadores[jugadorId]?.cambioInsigniaPendiente) return { puede: false, motivo: "ya elegiste insignia" };
   const obligado = (estado.fogataRojaObligados ?? []).includes(jugadorId);
-  if (obligado) {
-    if (estado.jugadores[jugadorId]?.cambioInsigniaPendiente) return { puede: false, motivo: "ya elegiste insignia" };
-    return { puede: true, motivo: null };
-  }
+  if (obligado) return { puede: true, motivo: null };
   if (estado.cambios[jugadorId] === estado.dia) {
     return { puede: false, motivo: "ya has cambiado de insignia hoy" };
   }
@@ -352,28 +352,61 @@ function nuevoDia(estado) {
   estado.dichos = dichosDelDia(salas);
   estado.hechos = [];
   estado.acusaciones = [];
+  /* Los veredictos viejos que nadie cerró se descartan al segundo amanecer. */
+  for (const id of estado.orden) {
+    const yo = estado.jugadores[id];
+    if (yo?.veredictosPendientes?.length) {
+      yo.veredictosPendientes = yo.veredictosPendientes.filter((v) => v.dia >= estado.dia - 1);
+    }
+  }
 
-  /* Fogata: cada casa (dios) tira por su cuenta. Roja o azul por casa cada 3
-     días (mutuamente excluyentes por casa), verde cada 2 días. */
+  /* Fogata: los días 1 y 2 son siempre amarilla (dos días de tranquilidad al
+     principio). Desde el día 3 se reparte una bolsa de 5 bolas (dos
+     amarillas, una roja, una verde y una azul): se barajan las casas y la
+     bolsa, y cada casa recibe una bola hasta agotar casas o bolas. Así cada
+     casa mantiene el 40 % amarilla y el 20 % de cada color con cualquier
+     número de casas, y nunca hay dos fogatas del mismo color el mismo día.
+     La roja necesita dos días de descanso en la misma casa: si salió en el
+     día d, no puede volver hasta el día d + 3. Amarilla no va en ninguna
+     lista. */
   const diosesMesaFog = diosesEnMesa(estado);
   const fogatasRoja = [];
   const fogatasAzul = [];
   const fogatasVerde = [];
-  if (estado.dia % 3 === 0) {
-    for (const dios of diosesMesaFog) {
-      /* La fogata roja ya no desenmascara a nadie: solo obliga a cambiar de
-         insignia. Se enciende por tirada, sin depender de un farsante. */
-      if (Math.random() < 0.5) {
-        fogatasRoja.push(dios);
+  estado.fogatasRojaUltimoDia ??= {};
+  if (estado.dia >= 3) {
+    const mezclar = (lista) =>
+      lista
+        .map((v) => [Math.random(), v])
+        .sort((a, b) => a[0] - b[0])
+        .map(([, v]) => v);
+    const casas = mezclar(diosesMesaFog);
+    const bolsa = mezclar(["roja", "verde", "azul", "amarilla", "amarilla"]);
+    const n = Math.min(casas.length, bolsa.length);
+    const colorDe = bolsa.slice(0, n);
+    /* La roja solo puede ir a una casa que no esté en descanso. */
+    const puedeRoja = (d) => !((estado.fogatasRojaUltimoDia[d] ?? 0) >= estado.dia - 2);
+    const iRoja = colorDe.indexOf("roja");
+    if (iRoja >= 0 && !puedeRoja(casas[iRoja])) {
+      const j = casas.slice(0, n).findIndex((d, k) => k !== iRoja && puedeRoja(d));
+      if (j >= 0) {
+        colorDe[iRoja] = colorDe[j];
+        colorDe[j] = "roja";
       } else {
-        if (Math.random() < 0.5) fogatasAzul.push(dios);
+        colorDe[iRoja] = bolsa.slice(n).find((c) => c !== "roja") ?? "amarilla";
       }
     }
-  }
-  if (estado.dia % 2 === 0) {
-    for (const dios of diosesMesaFog) {
-      if (Math.random() < 0.5) fogatasVerde.push(dios);
-    }
+    casas.slice(0, n).forEach((dios, i) => {
+      const color = colorDe[i];
+      if (color === "roja") {
+        fogatasRoja.push(dios);
+        estado.fogatasRojaUltimoDia[dios] = estado.dia;
+      } else if (color === "verde") {
+        fogatasVerde.push(dios);
+      } else if (color === "azul") {
+        fogatasAzul.push(dios);
+      }
+    });
   }
   estado.fogatasRoja = fogatasRoja;
   estado.fogatasAzul = fogatasAzul;
@@ -766,7 +799,8 @@ function resolverNoche(estado, eventos) {
 /* El amanecer (R86): lo que sobrevivió la noche pasa al estante y se rehace el
    reparto del día siguiente. */
 function amanecer(estado, eventos) {
-  /* Cambios de insignia pendientes de la fogata roja: se aplican al amanecer. */
+  /* Cambios de insignia pendientes (fogata roja o expulsión por acusación):
+     se aplican al amanecer. */
   for (const id of estado.orden) {
     const yo = estado.jugadores[id];
     if (yo.cambioInsigniaPendiente) {
@@ -824,15 +858,18 @@ function cerrarNoche(estado, eventos) {
     apuntarPanteon(estado, dios, "fogata", `Fogata azul en la casa de ${dios}: sus hijos ganan una sala extra.`);
     eventos.push({ tipo: "fogataAzul", texto: `Fogata azul en la sala de ${dios}: los hijos de esa casa ganan una sala extra.` });
   }
-  /* Fogata roja: esa noche arde la fogata roja. Al día siguiente, todos los
-     jugadores deben cambiarse a una insignia ajena (efectivo al amanecer). */
-  if ((estado.fogatasRoja ?? []).length) {
-    estado.farolAjenoObligatorio = true;
-    estado.fogataRojaObligados = [...estado.orden];
-    for (const dios of estado.fogatasRoja ?? []) {
-      apuntarPanteon(estado, dios, "fogata", `Fogata roja en la casa de ${dios}. Todos deben cambiar de insignia.`);
+  /* Fogata roja: cada fogata arde en la casa de un dios y solo obliga a los
+     que llevan esa insignia a cambiarse a una ajena (efectivo al amanecer). */
+  const rojas = estado.fogatasRoja ?? [];
+  if (rojas.length) {
+    estado.fogataRojaObligados = estado.orden.filter((id) =>
+      rojas.includes(estado.farol?.[id] ?? estado.linaje?.[id] ?? null)
+    );
+    estado.farolAjenoObligatorio = estado.fogataRojaObligados.length > 0;
+    for (const dios of rojas) {
+      apuntarPanteon(estado, dios, "fogata", `Fogata roja en la casa de ${dios}: sus hijos deben cambiar de insignia.`);
+      eventos.push({ tipo: "fogataRoja", texto: `Fogata roja en la casa de ${dios}: sus hijos deben cambiar de insignia mañana.` });
     }
-    eventos.push({ tipo: "fogataRoja", texto: `Fogata roja: todos deben cambiar de insignia mañana.` });
   }
   resolverNoche(estado, eventos);
   amanecer(estado, eventos);
@@ -1046,6 +1083,7 @@ function normalizar(estado) {
     if (yo && !Number.isFinite(yo.recompensaSospechasDia)) yo.recompensaSospechasDia = 0;
     if (yo && !Number.isFinite(yo.augurioSospechasDia)) yo.augurioSospechasDia = 0;
     if (yo && !Array.isArray(yo.recompensasPendientes)) yo.recompensasPendientes = [];
+    if (yo && !Array.isArray(yo.veredictosPendientes)) yo.veredictosPendientes = [];
     if (yo && yo.regaloVerde === undefined) yo.regaloVerde = null;
     if (yo && yo.castigoRecibido === undefined) yo.castigoRecibido = null;
     if (yo) {
@@ -1075,17 +1113,27 @@ function normalizar(estado) {
   if (estado.fogataAzulDios === undefined) estado.fogataAzulDios = null;
   if (estado.fogataRojaRevelado === undefined) estado.fogataRojaRevelado = null;
   if (!Array.isArray(estado.fogatasRoja)) estado.fogatasRoja = estado.fogataRoja ? [estado.fogataAzulDios].filter(Boolean) : [];
+  if (!estado.fogatasRojaUltimoDia || typeof estado.fogatasRojaUltimoDia !== "object") estado.fogatasRojaUltimoDia = {};
   if (!Array.isArray(estado.fogatasAzul)) estado.fogatasAzul = estado.fogataAzulDios ? [estado.fogataAzulDios] : [];
   if (!Array.isArray(estado.fogatasVerde)) estado.fogatasVerde = estado.fogataVerde ? diosesEnMesa(estado) : [];
   if (!estado.fogatasRojaRevelado) estado.fogatasRojaRevelado = {};
   if (!Array.isArray(estado.fogataRojaObligados)) estado.fogataRojaObligados = [];
-  /* Partidas viejas: si hay fogata roja hoy, todos están obligados. */
-  if ((estado.fogatasRoja ?? []).length > 0 && !(estado.fogataRojaObligados ?? []).length) {
-    estado.fogataRojaObligados = [...(estado.orden ?? [])];
+  /* Fogata roja: solo están obligados los de las casas donde arde. Corrige
+     las mesas viejas que obligaban a todos y limpia el cambio pendiente de
+     quien no debía cambiar. */
+  if ((estado.fogatasRoja ?? []).length > 0) {
+    const rojas = estado.fogatasRoja;
+    const deCasaRoja = (id) => rojas.includes(estado.farol?.[id] ?? estado.linaje?.[id] ?? null);
+    estado.fogataRojaObligados = (estado.orden ?? []).filter(deCasaRoja);
+    for (const id of estado.orden ?? []) {
+      if (!deCasaRoja(id) && estado.jugadores?.[id]?.cambioInsigniaPendiente && estado.jugadores[id].cambioInsigniaPendiente !== estado.linaje?.[id]) {
+        estado.jugadores[id].cambioInsigniaPendiente = null;
+      }
+    }
   }
-  /* El día 1 siempre es fogata amarilla: no hay roja, azul ni verde. Esto
-     limpia las partidas de prueba que se crearon con la roja forzada. */
-  if (estado.dia === 1) {
+  /* Los días 1 y 2 son siempre fogata amarilla: no hay roja, azul ni verde.
+     Esto limpia las partidas de prueba que se crearon con la roja forzada. */
+  if (estado.dia <= 2) {
     estado.fogatasRoja = [];
     estado.fogatasAzul = [];
     estado.fogatasVerde = [];
@@ -1095,9 +1143,10 @@ function normalizar(estado) {
     estado.fogataAzulDios = null;
     estado.fogataRojaObligados = [];
     estado.farolAjenoObligatorio = false;
+    estado.fogatasRojaUltimoDia = {};
     for (const id of estado.orden ?? []) {
       const p = estado.jugadores?.[id];
-      if (p) p.cambioInsigniaPendiente = null;
+      if (p && p.cambioInsigniaPendiente !== estado.linaje?.[id]) p.cambioInsigniaPendiente = null;
     }
   }
   /* Quien ya encendió su insignia conserva el nombre en las mesas viejas. */
@@ -1175,14 +1224,18 @@ function accionesEscondite(estado, jugadorId) {
 function pendienteDeBot(estado) {
   const bots = estado.bots ?? [];
   if (!bots.length || estado.final) return null;
-  /* Farol y caseta también van por el orden del día: el bot solo actúa cuando
-     le llega su puesto y la mesa espera a quien va antes que él. Si no, los
-     bots se adelantaban en el orden en que se crearon y las barras de la tira
-     se rellenaban descolocadas. */
-  if (estado.fase === "farol" || estado.fase === "escondite") {
-    const falta = (id) =>
-      estado.fase === "farol" ? !estado.farol[id] : !estado.jugadores[id]?.escondite;
-    const id = ordenDelDia(estado).find((quien) => falta(quien));
+  /* El reparto de insignias es libre (R78): cada bot elige cuando le toca en
+     su orden, sin esperar a que elijan las personas. */
+  if (estado.fase === "farol") {
+    const id = ordenDelDia(estado).find((quien) => bots.includes(quien) && !estado.farol[quien]);
+    return id ?? null;
+  }
+  /* La caseta va por el orden del día: el bot solo actúa cuando le llega su
+     puesto y la mesa espera a quien va antes que él. Si no, los bots se
+     adelantaban en el orden en que se crearon y las barras de la tira se
+     rellenaban descolocadas. */
+  if (estado.fase === "escondite") {
+    const id = ordenDelDia(estado).find((quien) => !estado.jugadores[quien]?.escondite);
     return id && bots.includes(id) ? id : null;
   }
   if (estado.fase !== "dia") return null;
@@ -1292,6 +1345,26 @@ function resolverAcusacion(estado, ac, eventos) {
   const abstVotos = (ac.votantes ?? []).filter((cid) => ac.votos[cid] === "abstencion" || ac.votos[cid] === undefined).length;
   const votosTexto = `${siVotos} a favor, ${noVotos} en contra, ${abstVotos} abstenciones`;
   const hayMayoria = siVotos > noVotos;
+  /* Veredicto privado para cada persona implicada: se enseña al entrar al día. */
+  const veredictoBase = {
+    id: ac.id,
+    dia: estado.dia,
+    directa: !!ac.directa,
+    casa,
+    acusador: acusadorId,
+    acusadorNombre: nombreAcusador,
+    victima: victimaId,
+    victimaNombre: nombreVictima,
+    votos: votosTexto,
+  };
+  const dejarVeredicto = (id, datos) => {
+    const p = estado.jugadores[id];
+    if (!p) return;
+    p.veredictosPendientes ??= [];
+    p.veredictosPendientes.push({ ...veredictoBase, ...datos });
+    if (p.veredictosPendientes.length > 10) p.veredictosPendientes = p.veredictosPendientes.slice(-10);
+  };
+  const miVotoDe = (id) => (ac.votos[id] === "si" ? "si" : ac.votos[id] === "no" ? "no" : "abstencion");
   if (!hayMayoria) {
     ac.resuelta = true;
     eventos.push({ tipo: "acusacion", texto: `${nombreAcusador} acusa a ${nombreVictima} de traición: la acusación no tiene mayoría y se retira.`, a: acusadorId, victima: victimaId, resultado: "rechazada", acusacion: ac.id });
@@ -1313,43 +1386,57 @@ function resolverAcusacion(estado, ac, eventos) {
       expulsion: false,
       insigniaNueva: null,
     };
+    dejarVeredicto(acusadorId, { rol: "acusador", resultado: "rechazada", expulsion: false, insigniaNueva: null, cambio: null });
+    dejarVeredicto(victimaId, { rol: "victima", resultado: "rechazada", expulsion: false, insigniaNueva: null, cambio: null });
+    for (const cid of ac.votantes ?? []) {
+      dejarVeredicto(cid, { rol: "votante", resultado: "rechazada", expulsion: false, insigniaNueva: null, miVoto: miVotoDe(cid), cambio: null });
+    }
     return;
   }
-  const tiene = (p) => new Set([...(p.bolsa?.cofres ?? []), ...(p.estante?.cofres ?? []), ...(p.abiertos ?? [])].map(String));
+  /* Piezas que el jugador ya tiene en el arcón o ya ha abierto (gastado). */
+  const tieneDe = (p, clase) => new Set([
+    ...(p.bolsa?.[clase] ?? []),
+    ...(p.estante?.[clase] ?? []),
+    ...(p.abiertos ?? []),
+  ].map(String));
   const quitarArcon = (p, clase, n) => {
     const arr = p.estante?.[clase];
-    if (!Array.isArray(arr)) return 0;
-    let quitados = 0;
+    const quitados = [];
+    if (!Array.isArray(arr)) return quitados;
     for (let i = 0; i < n && arr.length; i++) {
       const idx = Math.floor(tirar() * arr.length);
-      arr.splice(idx, 1);
-      quitados++;
+      quitados.push(arr.splice(idx, 1)[0]);
     }
     return quitados;
   };
   const darQueNoTenga = (p, clase, n) => {
-    const set = tiene(p);
-    let dados = 0;
+    const set = tieneDe(p, clase);
+    const dados = [];
     for (let i = 0; i < n; i++) {
-      const idx = (estado.reserva?.[clase] ?? []).findIndex((num) => !set.has(String(num)));
-      if (idx < 0) break;
-      const num = estado.reserva[clase].splice(idx, 1)[0];
+      /* No sale de la reserva de la casa: se da una pieza del cuadro que el
+         jugador aún no tenga en el arcón ni haya abierto ya. */
+      const libres = (estado.cuadro?.[clase] ?? [])
+        .map((x) => x.numero ?? x)
+        .filter((num) => !set.has(String(num)));
+      if (!libres.length) break;
+      const num = libres[Math.floor(tirar() * libres.length)];
       p.bolsa[clase].push(num);
       set.add(String(num));
-      dados++;
+      dados.push(num);
     }
     return dados;
   };
   const cant = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
   const cambiosVotantes = [];
   if (esTraidor) {
-    /* Expulsado de la casa: desde ahora lleva su insignia verdadera. */
+    /* Expulsado de la casa: el cambio a su insignia verdadera queda pendiente
+       hasta el amanecer, igual que el de la fogata roja. Hasta entonces sigue
+       con la insignia que llevaba. */
     let expulsion = false;
     if (estado.farol?.[victimaId] && estado.linaje?.[victimaId] && estado.farol[victimaId] !== estado.linaje[victimaId]) {
-      estado.farol[victimaId] = estado.linaje[victimaId];
-      victima.cambioInsigniaPendiente = null;
+      victima.cambioInsigniaPendiente = estado.linaje[victimaId];
       expulsion = true;
-      eventos.push({ tipo: "expulsion", texto: `${nombreVictima} es expulsado de su casa y llevará su insignia verdadera.`, a: victimaId });
+      eventos.push({ tipo: "expulsion", texto: `${nombreVictima} es expulsado de su casa y al amanecer llevará su insignia verdadera.`, a: victimaId });
     }
     const vc = quitarArcon(victima, "cofres", 2);
     const vl = quitarArcon(victima, "llaves", 2);
@@ -1367,15 +1454,15 @@ function resolverAcusacion(estado, ac, eventos) {
     const huboVotos = (ac.votantes ?? []).some((id) => ac.votos[id] === "si" || ac.votos[id] === "no");
     const cola = ac.directa || !huboVotos ? "" : "; los que votaron sí ganan 1 cofre y 1 llave; los que votaron no pierden 1 cofre y 1 llave";
     eventos.push({ tipo: "acusacion", texto: `${nombreAcusador} acusa a ${nombreVictima} de traición: acertó. ${nombreVictima} pierde 2 cofres y 2 llaves; ${nombreAcusador} gana 2 cofres y 2 llaves${cola}.`, a: acusadorId, victima: victimaId, resultado: "acierto", acusacion: ac.id });
-    const extra = expulsion ? ` ${nombreVictima} es expulsado de la casa y llevará su insignia verdadera.` : "";
-    apuntarPanteon(estado, casa, "resolucion", `La acusación contra ${nombreVictima} acertó. ${nombreVictima} pierde ${cant(vc, "cofre", "cofres")} y ${cant(vl, "llave", "llaves")}. El acusador gana ${cant(ac2, "cofre", "cofres")} y ${cant(al2, "llave", "llaves")}. ${votosTexto}.${extra}`, { acusacion: ac.id, resultado: "acierto", victima: victimaId });
-    avisar(estado, acusadorId, `Tu acusación contra ${nombreVictima} acertó. Has ganado ${cant(ac2, "cofre", "cofres")} y ${cant(al2, "llave", "llaves")}.`);
-    avisar(estado, victimaId, `${nombreAcusador} te acusó y acertó. Has perdido ${cant(vc, "cofre", "cofres")} y ${cant(vl, "llave", "llaves")}. El acusador gana ${cant(ac2, "cofre", "cofres")} y ${cant(al2, "llave", "llaves")}.${expulsion ? " Te han expulsado de la casa y llevas tu insignia verdadera." : ""}`);
+    const extra = expulsion ? ` ${nombreVictima} es expulsado de la casa y al amanecer llevará su insignia verdadera.` : "";
+    apuntarPanteon(estado, casa, "resolucion", `La acusación contra ${nombreVictima} acertó. ${nombreVictima} pierde ${cant(vc.length, "cofre", "cofres")} y ${cant(vl.length, "llave", "llaves")}. El acusador gana ${cant(ac2.length, "cofre", "cofres")} y ${cant(al2.length, "llave", "llaves")}. ${votosTexto}.${extra}`, { acusacion: ac.id, resultado: "acierto", victima: victimaId });
+    avisar(estado, acusadorId, `Tu acusación contra ${nombreVictima} acertó. Has ganado ${cant(ac2.length, "cofre", "cofres")} y ${cant(al2.length, "llave", "llaves")}.`);
+    avisar(estado, victimaId, `${nombreAcusador} te acusó y acertó. Has perdido ${cant(vc.length, "cofre", "cofres")} y ${cant(vl.length, "llave", "llaves")}. El acusador gana ${cant(ac2.length, "cofre", "cofres")} y ${cant(al2.length, "llave", "llaves")}.${expulsion ? " Te han expulsado de la casa y al amanecer llevarás tu insignia verdadera." : ""}`);
     for (const c of cambiosVotantes) {
       const voto = c.voto === "si" ? "a favor" : "en contra";
       const cambio = c.voto === "si"
-        ? `Has ganado ${cant(c.cofres, "cofre", "cofres")} y ${cant(c.llaves, "llave", "llaves")}.`
-        : `Has perdido ${cant(c.cofres, "cofre", "cofres")} y ${cant(c.llaves, "llave", "llaves")}.`;
+        ? `Has ganado ${cant(c.cofres.length, "cofre", "cofres")} y ${cant(c.llaves.length, "llave", "llaves")}.`
+        : `Has perdido ${cant(c.cofres.length, "cofre", "cofres")} y ${cant(c.llaves.length, "llave", "llaves")}.`;
       avisar(estado, c.cid, `En la acusación de ${nombreAcusador} contra ${nombreVictima} votaste ${voto}. ${cambio}`);
     }
     estado.ultimaAcusacion = {
@@ -1385,10 +1472,19 @@ function resolverAcusacion(estado, ac, eventos) {
       resultado: "acierto",
       directa: !!ac.directa,
       casa,
-      cambioVictima: { cofres: vc, llaves: vl, signo: -1 },
+      cambioVictima: { cofres: vc.length, llaves: vl.length, signo: -1 },
       expulsion,
       insigniaNueva: expulsion ? estado.linaje?.[victimaId] ?? null : null,
     };
+    const insigniaNuevaAcierto = expulsion ? estado.linaje?.[victimaId] ?? null : null;
+    dejarVeredicto(acusadorId, { rol: "acusador", resultado: "acierto", expulsion, insigniaNueva: insigniaNuevaAcierto, cambio: { cofres: ac2, llaves: al2, signo: 1 } });
+    dejarVeredicto(victimaId, { rol: "victima", resultado: "acierto", expulsion, insigniaNueva: insigniaNuevaAcierto, cambio: { cofres: vc, llaves: vl, signo: -1 } });
+    for (const cid of ac.votantes ?? []) {
+      const voto = miVotoDe(cid);
+      const c = cambiosVotantes.find((x) => x.cid === cid);
+      const cambio = voto === "si" && c ? { cofres: c.cofres, llaves: c.llaves, signo: 1 } : voto === "no" && c ? { cofres: c.cofres, llaves: c.llaves, signo: -1 } : null;
+      dejarVeredicto(cid, { rol: "votante", resultado: "acierto", expulsion, insigniaNueva: insigniaNuevaAcierto, miVoto: voto, cambio });
+    }
   } else {
     const vc = darQueNoTenga(victima, "cofres", 1);
     const vl = darQueNoTenga(victima, "llaves", 1);
@@ -1406,14 +1502,14 @@ function resolverAcusacion(estado, ac, eventos) {
     const huboVotos = (ac.votantes ?? []).some((id) => ac.votos[id] === "si" || ac.votos[id] === "no");
     const cola = ac.directa || !huboVotos ? "" : "; los que votaron sí pierden 1 cofre y 1 llave; los que votaron no ganan 1 cofre y 1 llave";
     eventos.push({ tipo: "acusacion", texto: `${nombreAcusador} acusa a ${nombreVictima} de traición: falló. ${nombreVictima} gana 1 cofre y 1 llave; ${nombreAcusador} pierde 2 cofres y 2 llaves${cola}.`, a: acusadorId, victima: victimaId, resultado: "fallo", acusacion: ac.id });
-    apuntarPanteon(estado, casa, "resolucion", `La acusación contra ${nombreVictima} falló. ${nombreVictima} gana ${cant(vc, "cofre", "cofres")} y ${cant(vl, "llave", "llaves")}. El acusador pierde ${cant(ac2, "cofre", "cofres")} y ${cant(al2, "llave", "llaves")}. ${votosTexto}.`, { acusacion: ac.id, resultado: "fallo", victima: victimaId });
-    avisar(estado, acusadorId, `Tu acusación contra ${nombreVictima} falló. Has perdido ${cant(ac2, "cofre", "cofres")} y ${cant(al2, "llave", "llaves")}.`);
-    avisar(estado, victimaId, `${nombreAcusador} te acusó y falló. Has ganado ${cant(vc, "cofre", "cofres")} y ${cant(vl, "llave", "llaves")}. El acusador pierde ${cant(ac2, "cofre", "cofres")} y ${cant(al2, "llave", "llaves")}.`);
+    apuntarPanteon(estado, casa, "resolucion", `La acusación contra ${nombreVictima} falló. ${nombreVictima} gana ${cant(vc.length, "cofre", "cofres")} y ${cant(vl.length, "llave", "llaves")}. El acusador pierde ${cant(ac2.length, "cofre", "cofres")} y ${cant(al2.length, "llave", "llaves")}. ${votosTexto}.`, { acusacion: ac.id, resultado: "fallo", victima: victimaId });
+    avisar(estado, acusadorId, `Tu acusación contra ${nombreVictima} falló. Has perdido ${cant(ac2.length, "cofre", "cofres")} y ${cant(al2.length, "llave", "llaves")}.`);
+    avisar(estado, victimaId, `${nombreAcusador} te acusó y falló. Has ganado ${cant(vc.length, "cofre", "cofres")} y ${cant(vl.length, "llave", "llaves")}. El acusador pierde ${cant(ac2.length, "cofre", "cofres")} y ${cant(al2.length, "llave", "llaves")}.`);
     for (const c of cambiosVotantes) {
       const voto = c.voto === "si" ? "a favor" : "en contra";
       const cambio = c.voto === "si"
-        ? `Has perdido ${cant(c.cofres, "cofre", "cofres")} y ${cant(c.llaves, "llave", "llaves")}.`
-        : `Has ganado ${cant(c.cofres, "cofre", "cofres")} y ${cant(c.llaves, "llave", "llaves")}.`;
+        ? `Has perdido ${cant(c.cofres.length, "cofre", "cofres")} y ${cant(c.llaves.length, "llave", "llaves")}.`
+        : `Has ganado ${cant(c.cofres.length, "cofre", "cofres")} y ${cant(c.llaves.length, "llave", "llaves")}.`;
       avisar(estado, c.cid, `En la acusación de ${nombreAcusador} contra ${nombreVictima} votaste ${voto}. ${cambio}`);
     }
     estado.ultimaAcusacion = {
@@ -1423,10 +1519,18 @@ function resolverAcusacion(estado, ac, eventos) {
       resultado: "fallo",
       directa: !!ac.directa,
       casa,
-      cambioVictima: { cofres: vc, llaves: vl, signo: 1 },
+      cambioVictima: { cofres: vc.length, llaves: vl.length, signo: 1 },
       expulsion: false,
       insigniaNueva: null,
     };
+    dejarVeredicto(acusadorId, { rol: "acusador", resultado: "fallo", expulsion: false, insigniaNueva: null, cambio: { cofres: ac2, llaves: al2, signo: -1 } });
+    dejarVeredicto(victimaId, { rol: "victima", resultado: "fallo", expulsion: false, insigniaNueva: null, cambio: { cofres: vc, llaves: vl, signo: 1 } });
+    for (const cid of ac.votantes ?? []) {
+      const voto = miVotoDe(cid);
+      const c = cambiosVotantes.find((x) => x.cid === cid);
+      const cambio = voto === "si" && c ? { cofres: c.cofres, llaves: c.llaves, signo: -1 } : voto === "no" && c ? { cofres: c.cofres, llaves: c.llaves, signo: 1 } : null;
+      dejarVeredicto(cid, { rol: "votante", resultado: "fallo", expulsion: false, insigniaNueva: null, miVoto: voto, cambio });
+    }
   }
   /* Quien se abstuvo no gana ni pierde. */
   for (const cid of ac.votantes ?? []) {
@@ -1484,7 +1588,9 @@ const olimpo = {
       cronicaPanteon: [],
       /* Último resultado de acusación, para el aviso de inicio de turno. */
       ultimaAcusacion: null,
-      inicio: 0,
+      /* El primero en jugar se sortea al empezar (R24): no depende de quién
+         creó la mesa. Desde ahí el orden rota un puesto cada amanecer. */
+      inicio: Math.floor(tirar() * orden.length),
       hechos: [],
       acusaciones: [],
       orden,
@@ -1594,7 +1700,9 @@ const olimpo = {
     /* Acusar de traición: disponible para todos los que comparten farol, fuera
        de turno, como los objetos. */
     const enSalaAcusar = enSuSala(estado, jugadorId);
-    if (enSalaAcusar.length > 0 && !esFarsante(estado, jugadorId) && yo.acusacionDia !== estado.dia) {
+    /* Una persona acusada hoy ya no puede ser acusada otra vez ese día. */
+    const acusadosHoy = new Set((estado.acusaciones ?? []).map((a) => a.victima));
+    if (enSalaAcusar.some((id) => !acusadosHoy.has(id)) && !esFarsante(estado, jugadorId) && yo.acusacionDia !== estado.dia) {
       if ((yo.dracmas ?? 0) >= 2) {
         acciones.push({ tipo: "acusar_impostor", libre: true, texto: "Acusar de traición (mesa, 2 dracmas)" });
       }
@@ -1620,6 +1728,9 @@ const olimpo = {
     acciones.push({ tipo: "marcar_sospechas", libre: true, texto: "Guardar sospechas" });
     if ((yo.recompensasPendientes ?? []).length) {
       acciones.push({ tipo: "ver_recompensas", libre: true, texto: "Ver recompensas" });
+    }
+    if ((yo.veredictosPendientes ?? []).length) {
+      acciones.push({ tipo: "cerrar_veredictos", libre: true, texto: "Entendido" });
     }
     if (yo.cristalVisto?.jugadorId) {
       acciones.push({ tipo: "ver_cristal", libre: true, texto: "Ver el Cristal Revelador" });
@@ -1953,6 +2064,12 @@ const olimpo = {
       return { estado, eventos };
     }
 
+    /* El veredicto ya se ha enseñado: se borra. */
+    if (accion?.tipo === "cerrar_veredictos") {
+      yo.veredictosPendientes = [];
+      return { estado, eventos };
+    }
+
     /* El aviso del Cristal ya ha enseñado el linaje: se borra. */
     if (accion?.tipo === "ver_cristal") {
       yo.cristalVisto = null;
@@ -2039,6 +2156,7 @@ const olimpo = {
       const victimaId = accion.victima;
       if (esFarsante(estado, jugadorId)) return { estado, eventos };
       if (yo.acusacionDia === estado.dia) return { estado, eventos };
+      if ((estado.acusaciones ?? []).some((a) => a.victima === victimaId)) return { estado, eventos };
       if (!enSuSala(estado, jugadorId).includes(victimaId)) return { estado, eventos };
       const directa = accion.tipo === "acusar_directo";
       const coste = directa ? 4 : 2;
@@ -2213,12 +2331,13 @@ const olimpo = {
       const obligado = (estado.fogataRojaObligados ?? []).includes(jugadorId);
 
       if (obligado) {
+        /* El cambio elegido es secreto hasta el amanecer: no va a la crónica
+           del panteón ni a los eventos públicos. Solo lo sabe quien lo elige. */
         yo.cambioInsigniaPendiente = accion.dios;
-        apuntarPanteon(estado, accion.dios, "insignia", `${nombre} llevará la insignia de ${accion.dios} mañana.`, { jugadorId });
         avisar(estado, jugadorId, `Mañana llevarás la insignia de ${accion.dios}.`);
         eventos.push({
           tipo: "farol",
-          texto: `${nombre} se compromete a llevar la insignia de ${accion.dios} mañana.`,
+          texto: `${nombre} cumple con la fogata roja.`,
           a: jugadorId,
         });
         return { estado, eventos };
@@ -2831,6 +2950,7 @@ const olimpo = {
       salidaOlimpo: salidaOlimpo(estado, jugadorId),
       cristalVisto: yo.cristalVisto ?? null,
       recompensasPendientes: (yo.recompensasPendientes ?? []).slice(-6),
+      veredictosPendientes: (yo.veredictosPendientes ?? []).slice(-6),
       totalSospechas: Math.max(0, (estado.orden?.length ?? 1) - 1),
       /* Depuración de mesa: lo que el reparto ha dejado en cada sala —tipo y
          piezas—, para mirar la organización del día desde el tablero. No viaja
@@ -2857,6 +2977,7 @@ const olimpo = {
         .filter((ac) => !ac.resuelta && ac.victima === jugadorId)
         .map((ac) => ({ id: ac.id, acusador: ac.acusador, acusadorNombre: nombreDe(estado, ac.acusador) })),
       acusacionHoy: yo.acusacionDia === estado.dia,
+      acusadosHoy: [...new Set((estado.acusaciones ?? []).map((ac) => ac.victima))],
       noche: yo.noche ?? null,
       padreHoy: yo.padreHoy,
       entroHoy: yo.entroHoy,

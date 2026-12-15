@@ -944,10 +944,20 @@ nueva para R17, si te parece:
   **llevando la insignia propia** — el hermano que quiere robar a su propia
   casa. Sigue habiendo **un solo par** y no se gasta. Sin cerrar: si las Manos
   se quedan así o desaparecen del juego.
-- **R120 [ABIERTA]** **La fogata roja.** Cada 3 días puede encenderse una
-  fogata roja en el patio del campamento (R41): **ya no desenmascara a nadie**.
-  Su único efecto es obligar a **todos los jugadores** a cambiarse a una
-  insignia ajena; el cambio es efectivo al amanecer siguiente (R86).
+- **R120 [ABIERTA]** **La fogata roja.** Cada día, las casas con hijos en la
+  mesa encienden una fogata en el patio del campamento (R41): los días 1 y 2
+  es siempre amarilla; desde el día 3 se reparte una bolsa de 5 bolas (dos
+  amarillas, una roja, una verde y una azul) entre las casas, una bola por
+  casa y sin repetir color. Así cada casa tiene un 40 % de amarilla y un 20 %
+  de cada color, tenga la mesa 1, 2, 3, 4 o 5 casas. La roja necesita dos días
+  de descanso en la misma casa: si sale el día d, no puede volver hasta el día
+  d + 3. La roja **ya no desenmascara a nadie**.
+  Se enciende **por casa**: solo obliga a los jugadores que llevan la insignia
+  de esa casa a cambiarse a una ajena; el cambio es efectivo al amanecer
+  siguiente (R86). La
+  insignia elegida es **secreta** hasta el amanecer: no se apunta en la crónica
+  del panteón ni en la crónica de la mesa. Solo el jugador recibe el aviso
+  privado de cuál llevará.
   - **Sin cerrar, y no se programa todavía:** qué pasa justo después. Dos
     caminos apuntados: **votar echarlo** de la sala esa noche, o **votar
     obligarlo a llevar su insignia real** el día siguiente (lo que R80 pedía
