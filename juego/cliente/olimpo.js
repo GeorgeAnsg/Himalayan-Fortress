@@ -986,14 +986,15 @@ const CSS = `
 .ol-inv-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
 .ol-inv-slot{position:relative;aspect-ratio:1;border-radius:9px;border:1px solid rgba(242,234,221,.12);background:rgba(255,255,255,.02);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:5px;transition:border-color .15s,background .15s}
 .ol-inv-slot.vacio{border-style:dashed;opacity:.35}
-.ol-inv-slot.usado{opacity:.45;filter:grayscale(.5)}
+.ol-inv-slot.usado{opacity:.7;filter:grayscale(.3)}
 .ol-inv-slot.dup{border-color:rgba(230,193,105,.5)}
 .ol-inv-slot.sel{border-color:var(--oro);background:rgba(230,193,105,.12)}
 .ol-inv-slot-fragua{position:absolute;top:5px;left:5px;padding:1px 4px;border-radius:999px;background:rgba(0,0,0,.75);border:.5px solid rgba(230,193,105,.5);font:700 7px/1 -apple-system,system-ui,"Segoe UI",Roboto,Arial,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#f2d878;white-space:nowrap;cursor:pointer;z-index:2}
 .ol-arcon-abrir{display:block;width:100%;margin-bottom:14px;padding:9px 0;border:1px solid rgba(242,234,221,.18);border-radius:10px;background:none;color:rgba(242,234,221,.6);font:600 11px/1 ui-sans-serif,system-ui,sans-serif;letter-spacing:.1em;text-transform:uppercase;cursor:pointer;transition:border-color .15s,color .15s}
 .ol-arcon-abrir:hover,.ol-arcon-abrir.on{border-color:var(--laton);color:var(--laton)}
 .ol-arcon-abrir.on{background:rgba(195,154,82,.08)}
-.modo-apertura [data-inv-cofre]:not(.vacio),.modo-apertura [data-inv-llave]:not(.vacio){cursor:pointer;border-color:rgba(230,193,105,.4)}
+.modo-apertura [data-inv-cofre]:not(.vacio):not(.usado),.modo-apertura [data-inv-llave]:not(.vacio):not(.usado){cursor:pointer;border-color:rgba(230,193,105,.4)}
+.modo-apertura .ol-inv-slot.usado{cursor:default}
 .modo-apertura [data-inv-cofre]:not(.vacio):hover,.modo-apertura [data-inv-llave]:not(.vacio):hover{border-color:var(--oro);background:rgba(230,193,105,.08)}
 .modo-apertura [data-inv-cofre].elegido{border-color:var(--oro);background:rgba(230,193,105,.15);box-shadow:0 0 0 1px var(--oro)}
 .ol-arcon-modal{position:fixed;inset:0;z-index:300;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(0,0,0,.7);backdrop-filter:blur(4px)}
@@ -2723,36 +2724,40 @@ ${pasosAcciones
   const estante = privada?.estante ?? { cofres: [], llaves: [], objetos: [] };
   let pistas = privada?.pistas ?? [];
   const dichos = privada?.dichos ?? [];
-  const usados = (privada?.pistas ?? []).filter((p) => p.origen === "cofre").map((p) => p.numero);
+  const abiertos = Array.isArray(privada?.abiertos)
+    ? privada.abiertos
+    : (privada?.pistas ?? []).filter((p) => p.origen === "cofre").map((p) => p.numero);
+  const usadosCofres = privada?.usados?.cofres ?? [];
+  const usadosLlaves = privada?.usados?.llaves ?? [];
   const fraguaSelArr = (tipo) => (tipo === "cofre" ? fraguaSelCofres : fraguaSelLlaves);
   const fraguaSelTodosIguales = (tipo) => { const s = fraguaSelArr(tipo); return s.length >= 2 && s.every((n) => n === s[0]); };
   const fraguaListo = (tipo) => { const s = fraguaSelArr(tipo); if (s.length === 0) return false; const allSame = s.every((n) => n === s[0]); const min = allSame ? 2 : 3; return s.length >= min; };
   const cofresDups = (() => {
-    const lista = [...(bolsa?.cofres ?? []), ...(estante?.cofres ?? [])].map((i) => i.numero);
+    const lista = [...(bolsa?.cofres ?? []), ...(estante?.cofres ?? []), ...usadosCofres].map((i) => i?.numero ?? i);
     const counts = new Map();
     for (const n of lista) counts.set(n, (counts.get(n) ?? 0) + 1);
     return new Set([...counts.entries()].filter(([, c]) => c >= 2).map(([n]) => n));
   })();
   const llavesDups = (() => {
-    const lista = [...(bolsa?.llaves ?? []), ...(estante?.llaves ?? [])].map((i) => i.numero);
+    const lista = [...(bolsa?.llaves ?? []), ...(estante?.llaves ?? []), ...usadosLlaves].map((i) => i?.numero ?? i);
     const counts = new Map();
     for (const n of lista) counts.set(n, (counts.get(n) ?? 0) + 1);
     return new Set([...counts.entries()].filter(([, c]) => c >= 2).map(([n]) => n));
   })();
   const fraguaCofre = (() => {
-    const lista = [...(bolsa?.cofres ?? []), ...(estante?.cofres ?? [])].map((i) => i.numero);
+    const lista = [...(bolsa?.cofres ?? []), ...(estante?.cofres ?? []), ...usadosCofres].map((i) => i?.numero ?? i);
     if (![...new Map(lista.map((n) => [n, lista.filter((x) => x === n).length])).values()].some((c) => c >= 2)) return false;
     const enInv = new Set(lista);
     const total = p.pistasTotales ?? 0;
-    for (let n = 1; n <= total; n++) if (!enInv.has(n) && !usados.includes(n)) return true;
+    for (let n = 1; n <= total; n++) if (!enInv.has(n) && !abiertos.includes(n)) return true;
     return false;
   })();
   const fraguaLlave = (() => {
-    const lista = [...(bolsa?.llaves ?? []), ...(estante?.llaves ?? [])].map((i) => i.numero);
+    const lista = [...(bolsa?.llaves ?? []), ...(estante?.llaves ?? []), ...usadosLlaves].map((i) => i?.numero ?? i);
     if (![...new Map(lista.map((n) => [n, lista.filter((x) => x === n).length])).values()].some((c) => c >= 2)) return false;
     const enInv = new Set(lista);
     const total = p.pistasTotales ?? 0;
-    for (let n = 1; n <= total; n++) if (!enInv.has(n) && !usados.includes(n)) return true;
+    for (let n = 1; n <= total; n++) if (!enInv.has(n) && !abiertos.includes(n)) return true;
     return false;
   })();
   const abribles = (() => {
@@ -2760,8 +2765,14 @@ ${pasosAcciones
        no ha pasado la noche y no puede abrirse antes. */
     const nums = new Set((estante?.cofres ?? []).map((i) => i.numero));
     const llaves = new Set((estante?.llaves ?? []).map((i) => i.numero));
-    return [...nums].filter((n) => llaves.has(n) && !usados.includes(n));
+    return [...nums].filter((n) => llaves.has(n) && !abiertos.includes(n));
   })();
+  const cofresUsados = usadosCofres.slice().sort((a, b) => a.numero - b.numero);
+  const llavesUsadas = usadosLlaves.slice().sort((a, b) => a.numero - b.numero);
+  const cofresEstante = estante.cofres.filter((c) => !abribles.includes(c.numero)).slice().sort((a, b) => a.numero - b.numero);
+  const llavesEstante = estante.llaves.filter((l) => !abribles.includes(l.numero)).slice().sort((a, b) => a.numero - b.numero);
+  fraguaItemsCofres = [...cofresEstante, ...cofresUsados];
+  fraguaItemsLlaves = [...llavesEstante, ...llavesUsadas];
 
   const cosas = (lista, etiqueta) =>
     lista.length
@@ -3561,27 +3572,28 @@ ${pasosAcciones
           <h3 class="ol-h3 ol-centrado ol-h3-pistas">Arcón</h3>
           <div class="ol-inv-secciones${modoApertura ? " modo-apertura" : ""}">${[
             { label: "Para abrir", items: abribles.map((n) => ({ numero: n, nombre: n })).sort((a, b) => a.numero - b.numero), ico: "📦", tipo: "cofre", attr: "data-abrir-directo", sinVacios: true },
-            { label: "Cofres", items: estante.cofres.filter((c) => !abribles.includes(c.numero) && !usados.includes(c.numero)).slice().sort((a, b) => a.numero - b.numero), ico: "📦", tipo: "cofre", attr: "data-inv-cofre" },
-            { label: "Llaves", items: estante.llaves.filter((l) => !abribles.includes(l.numero) && !usados.includes(l.numero)).slice().sort((a, b) => a.numero - b.numero), ico: "🗝️", tipo: "llave", attr: "data-inv-llave" },
-            { label: "Usados", items: usados.map((n) => ({ numero: n, nombre: n })).sort((a, b) => a.numero - b.numero), ico: "📦", tipo: "cofre", attr: "", sinVacios: true, usados: true },
-          ].filter((s) => (s.label !== "Para abrir" && s.label !== "Usados") || s.items.length > 0).map(({ label, items, ico, tipo, attr, sinVacios, usados }) => {
-            const minSlots = sinVacios ? items.length : Math.max(4, Math.ceil(items.length / 4) * 4);
+            { label: "Cofres", items: cofresEstante, ico: "📦", tipo: "cofre", attr: "data-inv-cofre", forja: "cofre", offset: 0 },
+            { label: "Llaves", items: llavesEstante, ico: "🗝️", tipo: "llave", attr: "data-inv-llave", forja: "llave", offset: 0 },
+            ...(cofresUsados.length ? [{ label: "Cofres usados", items: cofresUsados, ico: "📦", tipo: "cofre", attr: "", forja: "cofre", offset: cofresEstante.length, usado: true, sinVacios: true }] : []),
+            ...(llavesUsadas.length ? [{ label: "Llaves usadas", items: llavesUsadas, ico: "🗝️", tipo: "llave", attr: "", forja: "llave", offset: llavesEstante.length, usado: true, sinVacios: true }] : []),
+          ].filter((s) => s.label !== "Para abrir" || s.items.length > 0).map(({ label, items, ico, tipo, attr, sinVacios, forja, offset = 0, usado: esUsado }) => {
+            const minSlots = sinVacios ? Math.max(items.length, 1) : Math.max(4, Math.ceil(items.length / 4) * 4);
             const dupSet = tipo === "cofre" ? cofresDups : tipo === "llave" ? llavesDups : new Set();
-            const selTipo = tipo === "cofre" ? "cofre" : tipo === "llave" ? "llave" : null;
-            const fraguaTipoSec = label === "Cofres" ? "cofre" : label === "Llaves" ? "llave" : null;
-            if (fraguaTipoSec === "cofre") fraguaItemsCofres = items;
-            if (fraguaTipoSec === "llave") fraguaItemsLlaves = items;
+            const fraguaTipoSec = forja ?? null;
+            const canon = fraguaTipoSec === "cofre" ? fraguaItemsCofres : fraguaTipoSec === "llave" ? fraguaItemsLlaves : [];
             const enModoForja = !!fraguaTipoSec && modoFragua === fraguaTipoSec;
             const selArr = (fraguaTipoSec && enModoForja) ? fraguaSelArr(fraguaTipoSec) : [];
             const selSet = new Set(selArr);
-            const selNums = selArr.map((i) => items[i]?.numero).filter((n) => Number.isFinite(n));
+            const selNums = selArr.map((i) => canon[i]?.numero).filter((n) => Number.isFinite(n));
             const allSame = selNums.length >= 2 && selNums.every((n) => n === selNums[0]);
             const minSel = allSame ? 2 : 3;
             const listo = selNums.length >= minSel && selNums.length > 0;
             const slots = items.map((item, i) => {
-              const isSel = selSet.has(i);
-              const selAttr = (selTipo && fraguaTipoSec) ? ` data-fragua-slot-idx="${i}" data-fragua-tipo="${fraguaTipoSec}" data-fragua-num="${item.numero}"` : "";
-              return `<div class="ol-inv-slot${modoApertura && attr && cofreElegido?.numero === item.numero ? " elegido" : ""}${usados ? " usado" : ""}${dupSet.has(item.numero) ? " dup" : ""}${isSel ? " sel" : ""}"${attr ? ` ${attr}="${item.numero}"` : ""}${selAttr} title="${esc(item.nombre ?? item.clave ?? "")}">${tipo && item.numero ? piezaImg(tipo, item.numero) : `<span class="ol-inv-slot-ico">${ico}</span>`}${(item?.numero != null || item?.nombre) ? `<span class="ol-inv-slot-num ol-inv-slot-num-esq">${esc(item.nombre ?? item.numero ?? item.clave ?? "")}</span>` : ""}</div>`;
+              const idxForja = offset + i;
+              const isSel = selSet.has(idxForja);
+              const selAttr = (fraguaTipoSec && item.numero) ? ` data-fragua-slot-idx="${idxForja}" data-fragua-tipo="${fraguaTipoSec}" data-fragua-num="${item.numero}"` : "";
+              const titulo = `${item.nombre ?? item.clave ?? item.numero ?? ""}${esUsado ? " · usado (no se abre; sirve para forjar)" : ""}`;
+              return `<div class="ol-inv-slot${modoApertura && !esUsado && attr && cofreElegido?.numero === item.numero ? " elegido" : ""}${esUsado ? " usado" : ""}${dupSet.has(item.numero) ? " dup" : ""}${isSel ? " sel" : ""}"${attr ? ` ${attr}="${item.numero}"` : ""}${selAttr} title="${esc(titulo)}">${tipo && item.numero ? piezaImg(tipo, item.numero) : `<span class="ol-inv-slot-ico">${ico}</span>`}${(item?.numero != null || item?.nombre) ? `<span class="ol-inv-slot-num ol-inv-slot-num-esq">${esc(item.nombre ?? item.numero ?? item.clave ?? "")}</span>` : ""}</div>`;
             });
             const empties = Array(Math.max(0, minSlots - items.length)).fill(`<div class="ol-inv-slot vacio"></div>`);
             const instruccion = fraguaTipoSec === "cofre" ? "Selecciona dos cofres iguales o tres de diferente tipo." : "Selecciona dos llaves iguales o tres de diferente tipo.";
@@ -4566,6 +4578,7 @@ ${pasosAcciones
   const modalArcon = contenedor.querySelector("[data-arcon-modal]");
 
   const intentarApertura = (n) => {
+    if (!abribles.includes(n)) return;
     modalArcon.querySelector("[data-arcon-modal-titulo]").textContent = `Cofre ${n} — abierto`;
     modalArcon.querySelector("[data-arcon-modal-cuerpo]").textContent = "Cofre abierto. Tu augurio está en Augurios.";
     modalArcon.hidden = false;
@@ -4652,14 +4665,14 @@ ${pasosAcciones
       if ("vibrate" in navigator) navigator.vibrate([40, 30, 80]);
       const campo = clase === "llave" ? "llaves" : "cofres";
       const otherCampo = campo === "cofres" ? "llaves" : "cofres";
-      const lista = [...(bolsa?.[campo] ?? []), ...(estante?.[campo] ?? [])].map((i) => i.numero);
-      const otherLista = [...(bolsa?.[otherCampo] ?? []), ...(estante?.[otherCampo] ?? [])].map((i) => i.numero);
+      const lista = [...(bolsa?.[campo] ?? []), ...(estante?.[campo] ?? []), ...(privada?.usados?.[campo] ?? [])].map((i) => i?.numero ?? i);
+      const otherLista = [...(bolsa?.[otherCampo] ?? []), ...(estante?.[otherCampo] ?? []), ...(privada?.usados?.[otherCampo] ?? [])].map((i) => i?.numero ?? i);
       const remaining = [...lista];
       for (const n of arr) { const i = remaining.indexOf(n); if (i >= 0) remaining.splice(i, 1); }
       const enInvRem = new Set(remaining);
       const total = p.pistasTotales ?? 0;
       let target = null;
-      for (let n = 1; n <= total; n++) { if (!enInvRem.has(n) && !otherLista.includes(n) && !usados.includes(n)) { target = n; break; } }
+      for (let n = 1; n <= total; n++) { if (!enInvRem.has(n) && !otherLista.includes(n) && !abiertos.includes(n)) { target = n; break; } }
       if (target === null) target = arr[0];
       const cuerpo = modalFragua.querySelector("[data-fragua-modal-cuerpo]");
       const tipoImg = clase === "llave" ? "llave" : "cofre";
@@ -4724,6 +4737,7 @@ ${pasosAcciones
     slot.addEventListener("click", () => {
       if (!modoApertura) return;
       const n = Number(slot.dataset.invCofre);
+      if (abiertos.includes(n)) return;
       if (llaveElegida) {
         if (n === llaveElegida.numero) intentarApertura(n); else noCoincide(slot);
       } else {
@@ -4738,6 +4752,7 @@ ${pasosAcciones
     slot.addEventListener("click", () => {
       if (!modoApertura) return;
       const n = Number(slot.dataset.invLlave);
+      if (abiertos.includes(n)) return;
       if (cofreElegido) {
         if (n === cofreElegido.numero) intentarApertura(n); else noCoincide(slot);
       } else {

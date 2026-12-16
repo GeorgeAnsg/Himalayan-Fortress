@@ -173,7 +173,10 @@ Marcas: `[CERRADA]` · `[PROPUESTA]` · `[ABIERTA]`
   además donde viven las investigaciones (R52).
 - **R84 [CERRADA]** **Abrir no gasta turno**: con el cofre y **su** llave
   (mismo número, R14) puedes abrirlo en cualquier momento, también mientras
-  otros eligen sala. Abrir entrega la pista al cuaderno y gasta cofre y llave.
+  otros eligen sala. Abrir entrega la pista al cuaderno y aparta cofre y llave a
+  **usados**: ya no se pueden abrir más, pero siguen en el arcón y sirven para
+  forjar. Si vuelves a conseguir ese mismo cofre o llave, la copia nueva se
+  queda en el arcón como una pieza más.
 - **R85 [CERRADA]** Las llaves de cofre salen **solo del reparto del amanecer**
   (R81): no se compran, no se ganan, no se fabrican. La cadena sigue cerrada
   —una llave = un cofre = una pista (R14)— y lo único que se compra son llaves de

@@ -128,6 +128,9 @@ function jugadorNuevo() {
     llavesSala: [],
     /* Cofres abiertos: es tu cuaderno y el marcador de lo que sabes. */
     abiertos: [],
+    /* Cofres y llaves ya abiertos: se apartan a usados y sirven para forjar. */
+    usados: { cofres: [], llaves: [] },
+    usadosSeparados: true,
     cuaderno: [],
     dichos: [],
     /* Reto de pulso pendiente: { sala, franjas } (R93, R94). */
@@ -976,7 +979,7 @@ function fraguable(estado, jugadorId, clase) {
   const yo = estado.jugadores[jugadorId];
   if (!yo) return false;
   const campo = clase === "llave" ? "llaves" : "cofres";
-  const lista = [...yo.bolsa[campo], ...yo.estante[campo]];
+  const lista = [...yo.bolsa[campo], ...yo.estante[campo], ...(yo.usados?.[campo] ?? [])];
   const counts = new Map();
   for (const n of lista) counts.set(n, (counts.get(n) ?? 0) + 1);
   if (![...counts.values()].some((c) => c >= 2)) return false;
@@ -1095,6 +1098,23 @@ function normalizar(estado) {
       if (!Array.isArray(yo.bolsa.llaves)) yo.bolsa.llaves = [];
       if (!Array.isArray(yo.estante.cofres)) yo.estante.cofres = [];
       if (!Array.isArray(yo.estante.llaves)) yo.estante.llaves = [];
+      yo.usados = yo.usados ?? { cofres: [], llaves: [] };
+      if (!Array.isArray(yo.usados.cofres)) yo.usados.cofres = [];
+      if (!Array.isArray(yo.usados.llaves)) yo.usados.llaves = [];
+      /* Mesas viejas: abrir sacaba el cofre y la llave del estante. Se repone
+         una copia usada por cada pista abierta para verla y forjar con ella. */
+      if (yo.usadosSeparados === undefined) {
+        for (const n of yo.abiertos ?? []) {
+          for (const campo of ["cofres", "llaves"]) {
+            for (const caja of [yo.estante, yo.bolsa]) {
+              const i = caja[campo].indexOf(n);
+              if (i >= 0) { caja[campo].splice(i, 1); break; }
+            }
+            yo.usados[campo].push(n);
+          }
+        }
+        yo.usadosSeparados = true;
+      }
     }
   }
   if (!estado.apodos) estado.apodos = {};
@@ -1984,7 +2004,9 @@ const olimpo = {
     }
 
     /* R84: abrir un cofre con su llave no gasta turno y vale en cualquier
-       momento del día. Entrega la pista al cuaderno y gasta cofre y llave. */
+       momento del día. Entrega la pista al cuaderno. El cofre y la llave se
+       quedan en el arcón como usados: no se vuelven a abrir, pero sirven para
+       forjar. */
     if (accion?.tipo === "abrir_cofre") {
       const numero = Number(accion.numero);
       if (!abribles(estado, jugadorId).includes(numero)) return { estado, eventos };
@@ -1992,12 +2014,17 @@ const olimpo = {
       const pista = estado.cuadro.pistas.find((p) => p.numero === numero);
       if (!pista) return { estado, eventos };
 
-      for (const caja of [yo.bolsa, yo.estante]) {
-        quitarDe(caja.cofres, numero);
-        quitarDe(caja.llaves, numero);
+      /* Cofre y llave salen del estante y quedan como usados: no se abren
+         más, pero siguen en el arcón y sirven para forjar. */
+      yo.usados ??= { cofres: [], llaves: [] };
+      for (const campo of ["cofres", "llaves"]) {
+        for (const caja of [yo.estante, yo.bolsa]) {
+          if (quitarDe(caja[campo], numero)) break;
+        }
+        yo.usados[campo].push(numero);
       }
-      yo.abiertos.push(numero);
-      yo.cuaderno.push({ numero, texto: pista.texto, origen: "cofre" });
+      if (!yo.abiertos.includes(numero)) yo.abiertos.push(numero);
+      if (!yo.cuaderno.some((c) => c.numero === numero)) yo.cuaderno.push({ numero, texto: pista.texto, origen: "cofre" });
       eventos.push({
         tipo: "cofre",
         texto: `${nombre} abre el cofre ${numero} y copia su pista.`,
@@ -2011,7 +2038,8 @@ const olimpo = {
     if (accion?.tipo === "fraguar") {
       const clase = accion.clase === "llave" ? "llave" : "cofre";
       const campo = clase === "llave" ? "llaves" : "cofres";
-      const cajas = [yo.bolsa, yo.estante];
+      yo.usados ??= { cofres: [], llaves: [] };
+      const cajas = [yo.bolsa, yo.estante, yo.usados];
       const numeros = (accion.numeros ?? []).map(Number).filter((n) => Number.isFinite(n));
       if (numeros.length < 2) return { estado, eventos };
       const allSame = numeros.every((n) => n === numeros[0]);
@@ -2246,7 +2274,7 @@ const olimpo = {
         const falsa = otras[Math.floor(Math.random() * otras.length)] ?? null;
         yo.casetaFalsa = falsa?.id ?? null;
         if (falsa) {
-          avisar(estado, jugadorId, `El Velo de Nix te cubre: esta noche pareces dormir en ${falsa.nombre}.`);
+          avisar(estado, jugadorId, "El Velo de Nix te cubre: esta noche tus hermanos no verán dónde duermes.");
         }
         eventos.push({ tipo: "objeto", texto: `${nombre} se cubre con el Velo de Nix.`, a: jugadorId });
       } else if (objeto === "cristal") {
@@ -2910,7 +2938,9 @@ const olimpo = {
       /* Lo tuyo: la bolsa es lo robable, el estante es seguro (R83). */
       bolsa: identidades(estado, yo.bolsa),
       estante: identidades(estado, yo.estante),
+      usados: identidades(estado, yo.usados ?? { cofres: [], llaves: [] }),
       abrir: abribles(estado, jugadorId),
+      abiertos: yo.abiertos ?? [],
       pistas: yo.cuaderno,
       dichos: yo.dichos,
       llavesSala: yo.llavesSala.map((id) => ({ id, nombre: nombreSala(estado, id) })),
