@@ -6,10 +6,9 @@
    y el tipo de la sala solo decide **cómo** se consigue (R102):
 
      búsqueda — cinco escondites y eliges tres (R92);
-     pulso    — tres paradas y las tres dentro de la franja, más una caja (R93);
+     pulso    — tres paradas y las tres dentro de la franja (R93);
      eco      — cinco discos de latón en un orden y hay que repetirlo;
-     peso     — dos rondas para pesar justo la cifra que pide la vasija;
-     padre    — se aparece o no, y si se aparece habla (R95, R106).
+     peso     — dos rondas para pesar justo la cifra que pide la vasija.
 
    Nada de fuera ve el tipo ni el contenido (R31): lo que se publica de una sala
    es su nombre, si es abierta o premium, lo que cuesta su llave de sala y si ya
@@ -346,11 +345,8 @@ function copia(contenido) {
    reparte por las doce salas. Cada sala abierta se lleva una caja y una llave;
    las seis de pago se reparten el resto, y por eso dan más. Las llaves se
    barajan **aparte** de los cofres: la llave de un cofre casi nunca duerme con
-   él, y eso obliga a moverse.
-
-   La **reserva de la casa** son dos cajas con su llave que no salen al reparto:
-   son la «caja más de la casa» que se lleva quien gana un pulso (R93). Vuelven
-   a la mesa al amanecer siguiente si nadie se las lleva.
+   él, y eso obliga a moverse. No se aparta ninguna pieza: todo sale a las
+   salas.
 
    Los objetos solo se reparten si no los tiene ya nadie (R48: una copia de cada
    uno por partida). Lo único que depende del día son los **tipos** (R91, R100),
@@ -364,14 +360,6 @@ export function repartir({ semilla, dia, cofres = [], llaves = [], objetos = OBJ
 
   const mazoCofres = barajar(cofres.map((c) => c.numero), r);
   const mazoLlaves = barajar(llaves.map((l) => l.numero), r);
-
-  const reserva = { cofres: [], llaves: [] };
-  while (reserva.cofres.length < 2 && mazoCofres.length > NOMBRES_SALA.length + 2) {
-    const numero = mazoCofres.pop();
-    reserva.cofres.push(numero);
-    const i = mazoLlaves.indexOf(numero);
-    if (i >= 0) reserva.llaves.push(mazoLlaves.splice(i, 1)[0]);
-  }
 
   const salas = NOMBRES_SALA.map((nombre, i) => {
     const esPremium = costes[i] > 0;
@@ -464,7 +452,7 @@ export function repartir({ semilla, dia, cofres = [], llaves = [], objetos = OBJ
   /* Y el contenido de cada sala, repartido en sus cinco escondites (R92). */
   for (const sala of salas) sala.huecos = repartirEnHuecos(sala.contenido, r);
 
-  return { salas, reserva };
+  return { salas };
 }
 
 /* Lo que se ve de una sala desde fuera (R31): nombre, precio de la llave y si
@@ -536,8 +524,7 @@ export function verdes(paradas, franjas) {
    sus paradas (R93) y la búsqueda quiere tres huecos (R92).
 
    `gana` es del tipo, no del contrato: una sala de búsqueda siempre «gana»;
-   un pulso, solo con las tres dentro; el padre entrega igual que una búsqueda, y su
-   visita se decide fuera, en el motor del día (R106). */
+   un pulso, solo con las tres dentro. */
 export function entrar(sala, { paradas, elecciones, monton, toques, rondas } = {}) {
   const contenido = copia(sala.contenido);
 
@@ -660,62 +647,3 @@ export function entrar(sala, { paradas, elecciones, monton, toques, rondas } = {
   };
 }
 
-/* R106: el padre se aparece la mitad de las veces, salvo que vaya a buscar al
-   que peor va, que entonces se aparece sí o sí en su primera sala del día.
-   Nunca más de una aparición al día por esta vía. */
-export function aparecePadre({ azar: tirar, forzado = false, yaVisitado = false }) {
-  if (yaVisitado) return false;
-  if (forzado) return true;
-  return tirar() < 0.5;
-}
-
-function dracmasDe(salas) {
-  return salas.reduce((n, s) => n + s.contenido.dracmas, 0);
-}
-
-/* Los dichos del día (R95, R96): frases **verdaderas** y vagas sobre el reparto,
-   que es lo que el padre deja y lo que lleva el pergamino. Se calculan del
-   reparto, así que nunca mienten; no dicen el tipo de ninguna sala ni lo que
-   hay exactamente dentro (R31). */
-export function dichosDelDia(salas) {
-  const abiertas = salas.filter((s) => !s.premium);
-  const premium = salas.filter((s) => s.premium);
-  const out = [];
-
-  if (dracmasDe(premium) > dracmasDe(abiertas)) {
-    out.push("Las salas con llave dejan más dracmas que las abiertas.");
-  }
-
-  const vacias = salas.filter((s) => !s.contenido.cofres.length && !s.contenido.llaves.length);
-  if (vacias.length) {
-    out.push(
-      vacias.length === 1
-        ? "Hay una sala donde no queda ni una caja ni una llave."
-        : `Hay ${vacias.length} salas donde no queda ni una caja ni una llave.`
-    );
-  }
-
-  const conCaja = salas.filter((s) => s.contenido.cofres.length);
-  const tope = Math.max(0, ...conCaja.map((s) => s.contenido.cofres.length));
-  if (tope > 0) out.push(`Ninguna sala guarda más de ${tope} caja${tope === 1 ? "" : "s"}.`);
-
-  const conObjeto = salas.filter((s) => s.contenido.objetos.length);
-  if (conObjeto.length) {
-    out.push(
-      conObjeto.length === 1
-        ? "En una sala hay algo que no es caja, ni llave, ni dinero."
-        : `En ${conObjeto.length} salas hay algo que no es caja, ni llave, ni dinero.`
-    );
-  }
-
-  const conLlave = salas.filter((s) => s.contenido.llaves.length);
-  if (conLlave.length) {
-    out.push(
-      conLlave.length === 1
-        ? "Solo una sala de hoy tiene una llave suelta."
-        : `${conLlave.length} salas de hoy tienen alguna llave suelta.`
-    );
-  }
-
-  return out;
-}

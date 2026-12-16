@@ -584,8 +584,8 @@ nueva para R17, si te parece:
      (R33, R39). El farsante no tiene secreto: su caseta se dice en voz alta
      (R122).
   6. **Noche.** Entra **el monstruo o los ladrones, no los dos** (R108, R123):
-     si nadie roba, el monstruo entra en dos o tres casetas al azar y se va; si
-     un farsante roba, esa noche no hay monstruo. Además, quien tiene las Manos
+     si nadie roba, el monstruo entra en dos o tres casetas al azar y se va;      si un farsante roba, esa noche no hay monstruo; puede no marcar a nadie y
+     entonces no roba y entra el monstruo. Además, quien tiene las Manos
      puede robar en los escondites (R40, R42–R44). Todo lo que se llevan sale de
      la bolsa de alguien y al amanecer vuelve a la mesa (R81).
 
@@ -673,7 +673,7 @@ nueva para R17, si te parece:
     entera de un pulso ganado. La ventaja de la búsqueda es que no se falla.
 - **R93 [CERRADA]** **Sala de pulso**: un reto de **rapidez**, resuelto antes
   de tocar el botín y en **menos de un minuto**. Si lo ganas te llevas **todo lo
-  que hay y una caja más** de la casa; si lo fallas te llevas **la mitad de lo
+  que hay**; si lo fallas te llevas **la mitad de lo
   que hay, hacia abajo** —lo primero que pedirías según tu prioridad (R27): de
   cinco cosas, dos— y el resto se queda para el
   siguiente, igual que en una premium (R88). El premio desigual es el chiste:
@@ -683,7 +683,7 @@ nueva para R17, si te parece:
   en su turno—, sino contra el reloj y contra tu propia mano.
   - Se abre una **barra** que va y viene; hay que **pararla en la franja dorada**.
     Son **tres paradas** y la franja se estrecha en cada una. Con **las tres
-    dentro** se gana (R93) y te llevas todo más una caja; con una fuera, te
+    dentro** se gana (R93) y te llevas todo; con una fuera, te
     llevas la mitad, hacia abajo (R93). Dos de tres no basta: la barra va lenta y
     las franjas son estrechas, pero regalarlo entero sería peor.
   - Son **diez segundos**, sin texto que leer y sin nada que memorizar: se
@@ -697,9 +697,8 @@ nueva para R17, si te parece:
     tiradas contra un número que sube). Las dos son más de azar que de pulso.
   Lo demás de la sala ya está: entra quien quiera, un intento por sala y por
   día, y no se repite hasta el amanecer.
-- **R95 [CERRADA]** **Sala del padre**: la sala es de su tipo, pero **que se
-  aparezca no es seguro** (R106): puede mirarte desde la puerta y dejarte el
-  botín sin decir nada. Si se aparece, además de lo que haya te habla. Dos
+- **R95 [CERRADA]** **Sala del padre**: si se aparece, además de lo que haya te
+  habla. Dos
   formas:
   - **dicho** — te dice algo **verdadero**: «alguien te está engañando», «en tal
     sala no queda nada», «la llave que buscas no está donde crees». Te lo llevas
@@ -781,25 +780,12 @@ nueva para R17, si te parece:
   repetirlo mal o inventarlo entero, y no hay papel que lo desmienta. Por eso un
   dicho vale lo que valga quien lo cuenta, y comprobarlo es cosa de la mesa, no
   del juego.
-- **R106 [CERRADA, revisada]** **Cuándo se aparece el padre.** Dos caminos, y
-  el segundo manda sobre el primero:
-  - **Al azar.** En una sala de tipo padre se aparece **la mitad de las veces**
-    (carta par). Si no se aparece, la sala se comporta como una de búsqueda
-    (R92) y nadie sabe que era del padre —eso también es información—. Nunca
-    más de **una aparición al día** por jugador por esta vía.
-  - **Al que peor va, sí o sí.** Una vez al día, el jugador que va **último**
-    recibe la visita **en la primera sala que abra ese día, sea del tipo que
-    sea**. No es lotería: el padre va a buscar a quien se está hundiendo.
-  - **Quién va último** lo mide la partida, no la mesa: cuenta **pistas de cofre
-    abiertas + dichos recibidos** (lo que ya sabe), desempata por menos cofres,
-    luego por menos dracmas y luego por orden de turno. Ese orden **no se
-    publica** (R31) y el padre **nunca dice por qué ha venido**: si te visita
-    dos días seguidos, ya lo deduces tú.
-  - **Pactos abiertos:** como mucho **dos a la vez**. Si ya tienes dos, el padre
-    no ofrece trato y te deja un dicho (R104). El tope no depende del catálogo
-    (R107), que sigue aparcado.
+- **R106 [RETIRADA]** Se descartó la visita del padre al azar y al que va
+  último. Solo queda la **ayuda al rezagado**: desde el día 5, en días impares
+  (cada dos días), el jugador fiel con menos augurios en el cuaderno recibe
+  hasta 2 augurios al entrar en su primera sala del día.
 - **R107 [ABIERTA]** **Aparcado a propósito** hasta que estén cerradas las salas
-  (R90–R106): no bloquea nada de lo que se escribe ahora. El **catálogo de
+  (R90–R105): no bloquea nada de lo que se escribe ahora. El **catálogo de
   pactos**: qué te puede pedir el padre
   (colar una pista falsa, engañar a dos, no abrir ni un cofre en todo el día,
   llegar antes que nadie a una sala…) y qué paga cada uno —dos cofres, un dicho,
@@ -866,11 +852,9 @@ nueva para R17, si te parece:
   varias jornadas. Los precios se barajan sobre las puertas al empezar la
   partida y se quedan ahí (R112); si cambian los números, se cambian en un solo
   sitio (`PRECIOS`, en `olimpo/salas.js`).
-- **R114 [PROPUESTA]** La **caja de la casa** que se gana en el pulso (R93) se
-  entrega **con su llave**. Para eso el mapa de la partida aparta dos cajas con
-  su llave que no salen a las salas: si nadie se las lleva, siguen ahí al día
-  siguiente. Sin la llave, ganar el pulso podría dar un cofre
-  que nadie puede abrir (R19).
+- **R114 [RETIRADA]** Se descartó apartar cajas de la casa. Todos los cofres y
+  todas las llaves salen a las salas en el reparto de cada amanecer; el pulso
+  no da ninguna pieza extra.
 - **R115 [PROPUESTA]** El **campamento** de R41 es un **plano cuadrado de 4×4**:
   doce casetas alrededor de un **patio de 2×2**, y es un sitio distinto de las
   doce salas del día. Así el escondite no se confunde con la búsqueda y el
@@ -897,11 +881,12 @@ nueva para R17, si te parece:
   de cada una se lleva **una cosa** de su bolsa, la primera según la prioridad
   de R27, el molde del monstruo (R110).
   - **Una o dos personas por noche, como mucho.** Con cinco sentados en la sala
-    roba a dos; si solo hay una, a una. No hace falta llegar a dos, pero sin
-    marcar a nadie no puede elegir caseta: el robo va primero.
-  - **El orden es este y no otro:** primero **a quién roba** (de los que ve en
-    la sala), y después **su caseta**, pero **a la vista**: la suya se dice en
-    voz alta y la mesa ve dónde duerme (R122). Se roba antes de dormir, no al
+    roba a dos; si solo hay una, a una. **Robar es opcional:** puede no marcar a
+    nadie y pasar la noche sin robar; entonces no se lleva nada. Si no marca a
+    nadie, esa noche entra el monstruo si nadie más roba (R123).
+  - **El orden es este y no otro:** si roba, primero **a quién roba** (de los que
+    ve en la sala), y después **su caseta**, pero **a la vista**: la suya se dice
+    en voz alta y la mesa ve dónde duerme (R122). Se roba antes de dormir, no al
     revés.
   - **Ya no depende de llegar el último** (R118): elige personas, no casetas,
     así que da igual cuándo llegue a la Sala del Dios.
@@ -936,6 +921,8 @@ nueva para R17, si te parece:
   entra**: la noche es de los ladrones. Si no roba nadie, entra el monstruo
   como siempre (R108). Así la pantalla de la noche siempre enseña algo —una
   ronda por las casetas o los robos— y no se suman dos castigos la misma noche.
+  Un farsante puede no marcar a nadie: entonces no roba y entra el monstruo como
+  siempre.
 - **R122 [CERRADA]** **La caseta del farsante no es secreta.** Quien lleva
   insignia ajena elige caseta como todos, pero **a la vista**: se anuncia en
   cuanto la elige («Fulano se acuesta en La forja, a la vista de todos») y el

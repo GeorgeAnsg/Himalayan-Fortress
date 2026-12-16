@@ -110,11 +110,6 @@ const PRUEBAS_ESTANCIAS = [
     tipos: [{ tipo: "dios-ayuda", etiqueta: "Ayuda del rezagado", img: "sala-dios-ayuda" }],
   },
   {
-    sala: "sala-dios-castigo",
-    nombre: "El Lete",
-    tipos: [{ tipo: "dios-castigo", etiqueta: "Castigo de la traición", img: "sala-dios-castigo" }],
-  },
-  {
     sala: "sala-9",
     nombre: "El Lete",
     tipos: [{ tipo: "hilo", etiqueta: "Hilo de Ariadna", img: "el-lete" }],
@@ -2063,7 +2058,6 @@ export function pintar(contenedor, { publica, privada: privadaOriginal, jugadore
     if (sandbox.resultado) return { reparto, ...vacio, ultimoBotin: sandbox.resultado };
     if (sandbox.tipo === "saqueo") return { reparto, ...vacio, saqueo: { sala: sandbox.sala, nombre: sandbox.nombre, huecos: 5, elige: 3 }, ultimoBotin: null };
     if (sandbox.tipo === "dios-ayuda") return { reparto, ...vacio, dios: { tipo: "ayuda", sala: sandbox.sala, nombre: sandbox.nombre, img: sandbox.tipo === "dios-ayuda" ? "sala-dios-ayuda" : "sala-dios-ayuda" }, ultimoBotin: null };
-    if (sandbox.tipo === "dios-castigo") return { reparto, ...vacio, dios: { tipo: "castigo", sala: sandbox.sala, nombre: sandbox.nombre, img: "sala-dios-castigo" }, ultimoBotin: null };
     if (sandbox.tipo === "pulso") return { reparto, ...vacio, reto: { sala: sandbox.sala, nombre: sandbox.nombre, franjas: FRANJAS_PRUEBA }, ultimoBotin: null };
     if (sandbox.tipo === "eco") return { reparto, ...vacio, eco: { sala: sandbox.sala, nombre: sandbox.nombre, secuencia: secuenciaEco() }, ultimoBotin: null };
     if (sandbox.tipo === "peso") {
@@ -2344,8 +2338,8 @@ export function pintar(contenedor, { publica, privada: privadaOriginal, jugadore
     : Math.min(topeSalas, Number(privada?.entradas ?? 0));
   /* Los pasos del día solo se enseñan cuando te toca: mientras esperas, la
      tira ya dice quién juega y la guía no es asunto tuyo. */
-  /* R117: por la noche la guía cambia de pasos. El farsante tiene dos —a quién
-     roba y después su caseta—; los demás, solo la caseta. */
+  /* R117: por la noche la guía cambia de pasos. Si el farsante decide robar,
+     marca primero a quién y después elige su caseta; robar es opcional. */
   const milCaseta = !!(privada?.escondite || casetaNoche);
   const marcados = (privada?.robo ?? []).length;
   /* Si no hay nadie más con su insignia, el farsante no tiene a quién robar y
@@ -2427,7 +2421,9 @@ ${pasosGuia
     }
   }
   if (privada?.insigniaFalsa && hayGenteEnSala) {
-    pasosAcciones.push({ etiqueta: "A quién robo", hecho: marcados > 0, ahora: !!casetaNoche && !marcados });
+    /* Robar es opcional (R117), pero el paso se enseña siempre para que no se
+       olvide que se puede marcar a alguien. */
+    pasosAcciones.push({ etiqueta: "A quién robo", hecho: marcados > 0, ahora: false, opcional: true });
   }
   const acusadosHoy = new Set(privada?.acusadosHoy ?? []);
   const hayGenteAcusable = semidioses.some(
@@ -2445,7 +2441,7 @@ ${pasosGuia
     pasosAcciones.push({ etiqueta: "Votar acusación", hecho: false, ahora: false });
   }
   /* El paso activo es el primer paso no hecho (secuencial). */
-  const primerNoHecho = pasosAcciones.findIndex((p) => !p.hecho);
+  const primerNoHecho = pasosAcciones.findIndex((p) => !p.opcional && !p.hecho);
   if (primerNoHecho >= 0) pasosAcciones[primerNoHecho].ahora = true;
   const todosHechos = pasosAcciones.length > 0 && pasosAcciones.every((p) => p.hecho);
      const guiaAcciones = enEscondite && !!privada?.entroHoy && pasosAcciones.length
@@ -3123,14 +3119,6 @@ ${pasosAcciones
         </section>`
           : ""}
 
-        ${diosActivo?.tipo === "castigo"
-          ? `<section class="ol-prueba">
-          <h3 class="ol-prueba-recompensas-titulo">Castigo de la traición</h3>
-          <p class="ol-nota ol-centrado">Ares te castiga por traición: te ha robado 2 cofres y 2 llaves del arcón y te obliga a volver a tu insignia real.</p>
-          <button class="ol-parar ol-llevar ol-llevar-ancho" type="button" data-dios-entendido>Entendido</button>
-        </section>`
-          : ""}
-
         ${prueba
           ? `<section class="ol-prueba">
           ${prueba.texto ? `<p>${esc(prueba.texto)}</p>` : ""}
@@ -3383,9 +3371,7 @@ ${pasosAcciones
         ${enEscondite ? (
           (privada?.fogataRojaObligado && !privada?.cambioInsigniaPendiente)
             ? `<p class="ol-nota ol-centrado">Debes cambiar de insignia antes de elegir caseta.</p>`
-            : ((privada?.insigniaFalsa && !(privada?.robo ?? []).length && (p.jugadores ?? []).some((j) => j.id !== tu && j.insignia && String(j.insignia).toLowerCase() === String(privada?.insignia ?? "").toLowerCase()))
-                ? `<p class="ol-nota ol-centrado">Debes elegir a quién robar antes de elegir caseta.</p>`
-                : `<button class="ol-parar ol-llevar" type="button" data-noche-abrir style="width:100%">Elegir dónde pasar la noche</button>`)
+            : `<button class="ol-parar ol-llevar" type="button" data-noche-abrir style="width:100%">Elegir dónde pasar la noche</button>`
         ) : ""}
         ${(privada?.entroHoy && (privada?.fogataRoja || privada?.fogataVerde || privada?.fogataAzul))
           ? `<div class="ol-fogatas-bloque" style="margin:10px 0;padding:12px;border:1px solid rgba(230,193,105,.3);border-radius:10px;background:rgba(230,193,105,.05);display:flex;flex-direction:column;gap:10px;text-align:center;">
@@ -4042,10 +4028,6 @@ ${pasosAcciones
         alert("Debes votar la acusación abierta antes de elegir caseta.");
         return;
       }
-      if (privadaViva?.insigniaFalsa && !(privadaViva?.robo ?? []).length) {
-        const hayGente = (p.jugadores ?? []).some((j) => j.id !== tu && j.insignia && String(j.insignia).toLowerCase() === String(privadaViva?.insignia ?? "").toLowerCase());
-        if (hayGente) { alert("Debes elegir a quién robar antes de elegir caseta."); return; }
-      }
       casetaNoche = boton.dataset.caseta;
       for (const x of nocheSitios) x.classList.toggle("on", x.dataset.nocheSitio === casetaNoche);
       if (nochePasar) nochePasar.disabled = false;
@@ -4393,10 +4375,6 @@ ${pasosAcciones
           alert("Debes votar la acusación abierta antes de elegir caseta.");
           return;
         }
-        if (privadaViva?.insigniaFalsa && !(privadaViva?.robo ?? []).length) {
-          const hayGente = (p.jugadores ?? []).some((j) => j.id !== tu && j.insignia && String(j.insignia).toLowerCase() === String(privadaViva?.insignia ?? "").toLowerCase());
-          if (hayGente) { alert("Debes elegir a quién robar antes de elegir caseta."); return; }
-        }
         casetaNoche = casetaNoche === b.dataset.nocheSitio ? null : b.dataset.nocheSitio;
         for (const x of nocheSitios) {
           x.classList.toggle("on", x.dataset.nocheSitio === casetaNoche);
@@ -4424,13 +4402,6 @@ ${pasosAcciones
     if ((privadaViva?.acusacionesPendientes ?? []).length) {
       alert("Debes votar la acusación abierta antes de pasar la noche.");
       return;
-    }
-    if (privada?.insigniaFalsa) {
-      const hayGente = (p.jugadores ?? []).some((j) => j.id !== tu && j.insignia && String(j.insignia).toLowerCase() === String(privadaViva?.insignia ?? "").toLowerCase());
-      if (hayGente && !(privada?.robo ?? []).length) {
-        alert("Debes elegir a quién robar antes de pasar la noche.");
-        return;
-      }
     }
     /* La caseta elegida cierra el turno (R33). La jugada se manda aunque la
        lista local venga de antes y no traiga `esconderse`: el servidor es el
@@ -5067,9 +5038,6 @@ ${pasosAcciones
   if (peso) montarPeso(contenedor, peso, alAccion);
   if (saqueo) montarSaqueo(contenedor, saqueo, alAccion);
   contenedor.querySelector("[data-dios-agradecer]")?.addEventListener("click", () => {
-    alAccion?.({ tipo: "continuar" });
-  });
-  contenedor.querySelector("[data-dios-entendido]")?.addEventListener("click", () => {
     alAccion?.({ tipo: "continuar" });
   });
 

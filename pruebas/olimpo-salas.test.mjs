@@ -22,8 +22,6 @@ import { sortearNoche } from "../juego/olimpo/noche.js";
 import {
   PRECIOS,
   CUERPOS_POR_SALA,
-  aparecePadre,
-  dichosDelDia,
   entrar,
   primera,
   repartir,
@@ -105,9 +103,6 @@ function salaDeBusqueda(estado) {
 /* Entra en una búsqueda y registra tres escondites con algo dentro: es el
    camino real de una jornada (R92), entrada y elección. */
 function saquear(estado, id) {
-  /* La visita del dios convierte la sala en una sala de dios y no siempre deja
-     buscar: para las pruebas de botín se apaga aquí (tiene su propia prueba). */
-  estado.jugadores[id].padreHoy = true;
   const suya = salaDeBusqueda(estado);
   const accion = olimpo
     .legales(estado, id)
@@ -177,19 +172,12 @@ test("el reparto no repite y no pierde ni un cofre ni una llave", () => {
   const { cofres, llaves } = estado.cuadro;
 
   const enSalas = estado.salas.flatMap((s) => s.contenido.cofres);
-  const conReserva = [...enSalas, ...estado.reserva.cofres];
-  assert.equal(new Set(conReserva).size, conReserva.length, "hay un cofre repetido");
-  assert.deepEqual(conReserva.slice().sort((a, b) => a - b), cofres.map((c) => c.numero));
+  assert.equal(new Set(enSalas).size, enSalas.length, "hay un cofre repetido");
+  assert.deepEqual(enSalas.slice().sort((a, b) => a - b), cofres.map((c) => c.numero));
 
   const llavesEnSalas = estado.salas.flatMap((s) => s.contenido.llaves);
-  const llavesTodas = [...llavesEnSalas, ...estado.reserva.llaves];
-  assert.equal(new Set(llavesTodas).size, llavesTodas.length, "hay una llave repetida");
-  assert.deepEqual(llavesTodas.slice().sort((a, b) => a - b), llaves.map((l) => l.numero));
-
-  /* La reserva de la casa guarda cada caja con su llave (R93). */
-  for (const numero of estado.reserva.cofres) {
-    assert.ok(estado.reserva.llaves.includes(numero), `la caja ${numero} de la reserva va sin llave`);
-  }
+  assert.equal(new Set(llavesEnSalas).size, llavesEnSalas.length, "hay una llave repetida");
+  assert.deepEqual(llavesEnSalas.slice().sort((a, b) => a - b), llaves.map((l) => l.numero));
 });
 
 test("de una sala no se anuncia ni el tipo ni lo que hay dentro (R31)", () => {
@@ -253,24 +241,6 @@ test("una búsqueda deja elegir tres de cinco; el pulso exige la mano antes de t
   assert.deepEqual(pierde.resto.cofres, []);
   assert.deepEqual(pierde.resto.llaves, [2]);
   assert.equal(pierde.resto.dracmas, 4);
-});
-
-test("el padre se aparece y la sala conserva su prueba (R95)", () => {
-  const estado = conFaroles(2);
-  const a = olimpo.publica(estado).turno;
-  const sala = salaDeBusqueda(estado);
-  const cofresAntes = [...sala.contenido.cofres];
-
-  const accion = olimpo.legales(estado, a).find((x) => x.tipo === "entrar_sala" && x.sala === sala.id);
-  assert.ok(accion);
-  olimpo.aplicar(estado, a, accion);
-
-  const yo = estado.jugadores[a];
-  assert.equal(yo.padreHoy, true, "el que va último recibe la visita seguro (R106)");
-  assert.ok(yo.dichos.length > 0, "el dios le deja un dicho");
-  assert.equal(yo.saqueo?.sala, sala.id, "la visita no quita la prueba: siguen los escondites");
-  assert.equal(yo.entradas, 0, "la sala cuenta cuando se resuelve, como cualquier otra");
-  assert.deepEqual(sala.contenido.cofres, cofresAntes, "el botín sigue en la sala");
 });
 
 test("la balanza sirve la sala en dos montones y te llevas uno", () => {
@@ -380,7 +350,6 @@ test("entrar abre los cinco escondites; elegir tres cierra la sala y el botín v
   const accion = olimpo.legales(estado, a).find((x) => x.tipo === "entrar_sala" && x.sala === sala.id);
   assert.ok(accion, "una sala abierta se ofrece siempre");
 
-  estado.jugadores[a].padreHoy = true; /* que no se cruce el dios (R95) */
   olimpo.aplicar(estado, a, accion);
 
   assert.equal(olimpo.publica(estado).turno, a, "mirar los cinco no gasta el turno");
@@ -476,7 +445,6 @@ test("una premium no se abre sin comprar su llave de sala (R87, R88)", () => {
 
   const entrarCon = olimpo.legales(estado, a).find((x) => x.tipo === "entrar_sala" && x.sala === premium.id);
   assert.ok(entrarCon, "con su llave, la premium se abre");
-  estado.jugadores[a].padreHoy = true; /* la visita tiene su propia prueba */
   olimpo.aplicar(estado, a, entrarCon);
 
   assert.equal(premium.abierta, true, "después del primero queda abierta para todos");
@@ -510,29 +478,7 @@ test("al amanecer la bolsa pasa al estante y se reparte el día siguiente", () =
   assert.equal(estado.hechos.length, 0);
 });
 
-test("el padre: media de las veces al azar, siempre si va a buscar al que peor va", () => {
-  assert.equal(aparecePadre({ azar: () => 0.2 }), true);
-  assert.equal(aparecePadre({ azar: () => 0.8 }), false);
-  assert.equal(aparecePadre({ azar: () => 0.9, forzado: true }), true);
-  assert.equal(aparecePadre({ azar: () => 0.1, forzado: true, yaVisitado: true }), false);
-});
 
-test("los dichos hablan del reparto y nunca de una sala con nombre (R31)", () => {
-  const { salas } = repartir({
-    semilla: 12345,
-    dia: 1,
-    cofres: Array.from({ length: 15 }, (_, i) => ({ numero: i + 1 })),
-    llaves: Array.from({ length: 15 }, (_, i) => ({ numero: i + 1 })),
-  });
-
-  const dichos = dichosDelDia(salas);
-  assert.ok(dichos.length > 0);
-  for (const dicho of dichos) {
-    assert.equal(typeof dicho, "string");
-    assert.ok(dicho.length > 10);
-    for (const sala of salas) assert.equal(dicho.includes(sala.nombre), false, `el dicho nombra ${sala.nombre}`);
-  }
-});
 
 test("el reparto es determinista y el mapa no se mueve de un día a otro (R112)", () => {
   const cofres = Array.from({ length: 16 }, (_, i) => ({ numero: i + 1 }));
@@ -550,7 +496,6 @@ test("el reparto es determinista y el mapa no se mueve de un día a otro (R112)"
   const mapa = (x) => x.salas.map((s) => [s.nombre, s.premium, s.coste, s.contenido, s.huecos]);
   const otro = repartir({ semilla: 4242, dia: 4, cofres, llaves });
   assert.deepEqual(mapa(otro), mapa(uno), "el mapa cambió de un día a otro");
-  assert.deepEqual(otro.reserva, uno.reserva, "la reserva de la casa cambió de sitio");
 
   /* R91: lo que sí cambia con el día es el tipo, pero solo en las puertas que
      tienen más de un cuerpo. Las de un solo cuerpo son siempre del mismo: el

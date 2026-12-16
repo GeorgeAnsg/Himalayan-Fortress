@@ -30,7 +30,6 @@ import {
   OBJETOS,
   NOMBRE_OBJETO,
   botinVacio,
-  dichosDelDia,
   entrar as entrarEnSala,
   repartir,
   vistaPublica,
@@ -132,7 +131,6 @@ function jugadorNuevo() {
     usados: { cofres: [], llaves: [] },
     usadosSeparados: true,
     cuaderno: [],
-    dichos: [],
     /* Reto de pulso pendiente: { sala, franjas } (R93, R94). */
     reto: null,
     /* Saqueo pendiente: { sala }. La búsqueda se elige después de entrar
@@ -149,7 +147,6 @@ function jugadorNuevo() {
     entradas: 0,
     /* Las salas en las que ya has entrado hoy: ninguna se repite. */
     visitadas: [],
-    padreHoy: false,
     /* Caseta del campamento donde duerme esta noche (R41). Se elige en secreto,
        salvo si vas de farol: esa se dice a la vista (R122). */
     escondite: null,
@@ -295,32 +292,6 @@ function nombreSala(estado, id) {
   return estado.salas.find((s) => s.id === id)?.nombre ?? "una sala";
 }
 
-/* Lo que ya sabe un jugador, para saber quién va último (R106). No se publica:
-   solo decide a quién va a buscar el padre. */
-function avance(estado, id) {
-  const yo = estado.jugadores[id];
-  const cofres = yo.abiertos.length + yo.bolsa.cofres.length + yo.estante.cofres.length;
-  return { sabe: yo.abiertos.length + yo.dichos.length, cofres, dracmas: yo.dracmas };
-}
-
-function ultimo(estado) {
-  let peor = null;
-  for (const id of ordenDelDia(estado)) {
-    /* Tu dios no se aparece si vas de farol. */
-    if (esFarsante(estado, id)) continue;
-    if (peor === null) {
-      peor = id;
-      continue;
-    }
-    const a = avance(estado, peor);
-    const b = avance(estado, id);
-    if (b.sabe < a.sabe) peor = id;
-    else if (b.sabe === a.sabe && b.cofres < a.cofres) peor = id;
-    else if (b.sabe === a.sabe && b.cofres === a.cofres && b.dracmas < a.dracmas) peor = id;
-  }
-  return peor;
-}
-
 /* Objetos que aún no tiene nadie: hay una sola copia de cada uno por partida
    (R48), así que solo vuelven al reparto los que nadie ha recogido. */
 /* R104: el botín tiene seis formas, pero los objetos todavía no están metidos
@@ -342,7 +313,7 @@ function objetosLibres(estado) {
 
 /* El reparto del amanecer (R112, R81, R88) y el reset del día. */
 function nuevoDia(estado) {
-  const { salas, reserva } = repartir({
+  const { salas } = repartir({
     semilla: estado.cuadro.semilla,
     dia: estado.dia,
     cofres: estado.cuadro.cofres,
@@ -351,8 +322,6 @@ function nuevoDia(estado) {
   });
 
   estado.salas = salas;
-  estado.reserva = reserva;
-  estado.dichos = dichosDelDia(salas);
   estado.hechos = [];
   estado.acusaciones = [];
   /* Los veredictos viejos que nadie cerró se descartan al segundo amanecer. */
@@ -476,40 +445,6 @@ function nuevoDia(estado) {
     }
   }
 
-  /* Castigos pendientes del día anterior: se aplican al amanecer. */
-  for (const id of estado.orden) {
-    const yo = estado.jugadores[id];
-    if (yo.castigoPendiente) {
-      const dios = yo.castigoPendiente;
-      const est = yo.estante;
-      for (let i = 0; i < 2; i++) {
-        if (est.cofres.length) {
-          const idx = Math.floor(Math.random() * est.cofres.length);
-          est.cofres.splice(idx, 1);
-        }
-      }
-      for (let i = 0; i < 2; i++) {
-        if (est.llaves.length) {
-          const idx = Math.floor(Math.random() * est.llaves.length);
-          est.llaves.splice(idx, 1);
-        }
-      }
-      estado.farol[id] = estado.linaje?.[id];
-      yo.castigoPendiente = null;
-      yo.castigoRecibido = dios;
-      estado.cronica ??= [];
-      estado.cronica.push({
-        dia: estado.dia,
-        jugadorId: id,
-        nombre: nombreDe(estado, id),
-        insignia: dios,
-        tipo: "castigo",
-        botin: null,
-        texto: `${nombreDe(estado, id)} fue visitado por ${dios} y devolvió su insignia.`,
-      });
-    }
-  }
-
   /* A partir del día 5, cada dos días, el que menos augurios tenga recibe la
      visita de su padre real en una de sus salas y un augurio. */
   if (estado.dia >= 5 && estado.dia % 2 === 1) {
@@ -527,24 +462,6 @@ function nuevoDia(estado) {
     }
   }
 
-  /* Castigo del dios impostado: quien lleva más de 3 días una insignia ajena
-     puede ser visitado por ese dios, que le roba 2 cofres y 2 llaves del arcón
-     y le obliga a volver a su insignia real. */
-  for (const id of estado.orden) {
-    const yo = estado.jugadores[id];
-    const linaje = estado.linaje?.[id];
-    const farol = estado.farol?.[id];
-    if (farol && linaje && farol !== linaje) {
-      yo.diasImpostando = (yo.diasImpostando ?? 0) + 1;
-      if (yo.diasImpostando > 3 && Math.random() < 0.5) {
-        /* El castigo se aplica al día siguiente (tras pasar la noche). */
-        yo.castigoPendiente = farol;
-        yo.diasImpostando = 0;
-      }
-    } else {
-      yo.diasImpostando = 0;
-    }
-  }
   /* La crónica guarda todos los días: el cliente la agrupa por jornada. */
   if ((estado.cronica?.length ?? 0) > 400) estado.cronica = estado.cronica.slice(-400);
 
@@ -562,7 +479,6 @@ function nuevoDia(estado) {
     yo.entroHoy = false;
     yo.entradas = 0;
     yo.visitadas = [];
-    yo.padreHoy = false;
     yo.reto = null;
     yo.saqueo = null;
     yo.balanza = null;
@@ -570,7 +486,6 @@ function nuevoDia(estado) {
     yo.peso = null;
     yo.llavesSala = [];
     yo.sala = null;
-    yo.castigoRecibido = null;
     /* La Antorcha encendida de noche en el panteón da la sala hoy. */
     yo.bonusSalas = yo.bonusSalasManana ?? 0;
     yo.bonusSalasManana = 0;
@@ -902,30 +817,6 @@ function pasar(estado, jugadorId, eventos) {
   }
 }
 
-/* R106: el padre. Al azar, en una sala de su tipo, la mitad de las veces; y una
-   vez al día va a buscar al que peor va, en la primera sala que abra. */
-function visitaPadre(estado, jugadorId, sala) {
-  const yo = estado.jugadores[jugadorId];
-  if (yo.padreHoy) return null;
-  /* Tu dios no se aparece si vas de farol. */
-  if (esFarsante(estado, jugadorId)) return null;
-
-  /* La visita es de todas las salas y la dispara la situación: al que peor va
-     le llega seguro en la primera que abra; a los demás, media de las veces.
-     Nunca más de una al día por jugador. */
-  const forzado = jugadorId === ultimo(estado);
-  const viene = forzado ? true : tirar() < 0.5;
-  if (!viene) return null;
-
-  yo.padreHoy = true;
-  const libres = estado.dichos.filter((d) => !yo.dichos.includes(d));
-  if (!libres.length) return null;
-
-  const dicho = libres[Math.floor(tirar() * libres.length)];
-  yo.dichos.push(dicho);
-  return dicho;
-}
-
 /* Mete el botín en la bolsa (R103): da igual de dónde venga, se toca igual. */
 function recibir(yo, botin) {
   yo.dracmas += botin.dracmas;
@@ -940,16 +831,6 @@ function abrirPuerta(estado, yo, sala, jugadorId) {
   if (!sala.premium || sala.llaveDe !== jugadorId) return;
   sala.abierta = true;
   quitarDe(yo.llavesSala, sala.id);
-}
-
-/* Al ganar un pulso, la casa pone una caja más (R93), con su llave. */
-function premioDeLaCasa(estado, botin) {
-  if (!estado.reserva.cofres.length) return false;
-  const numero = estado.reserva.cofres.shift();
-  botin.cofres.push(numero);
-  const i = estado.reserva.llaves.indexOf(numero);
-  if (i >= 0) botin.llaves.push(estado.reserva.llaves.splice(i, 1)[0]);
-  return true;
 }
 
 function identidades(estado, caja) {
@@ -1088,7 +969,6 @@ function normalizar(estado) {
     if (yo && !Array.isArray(yo.recompensasPendientes)) yo.recompensasPendientes = [];
     if (yo && !Array.isArray(yo.veredictosPendientes)) yo.veredictosPendientes = [];
     if (yo && yo.regaloVerde === undefined) yo.regaloVerde = null;
-    if (yo && yo.castigoRecibido === undefined) yo.castigoRecibido = null;
     if (yo) {
       yo.bolsa = yo.bolsa ?? { cofres: [], llaves: [], objetos: [] };
       yo.estante = yo.estante ?? { cofres: [], llaves: [], objetos: [] };
@@ -1319,17 +1199,10 @@ function darRecompensaSospechas(estado, jugadorId) {
       ...(yo.estante?.[clase] ?? []),
       ...(yo.abiertos ?? []),
     ].map(String));
-    const reserva = estado.reserva?.[clase] ?? [];
-    const idx = reserva.findIndex((num) => !tiene.has(String(num)));
-    let num = null;
-    if (idx >= 0) {
-      num = reserva.splice(idx, 1)[0];
-    } else {
-      /* Sin piezas en la reserva, se busca una del cuadro que aún no tengas. */
-      const pieza = (estado.cuadro?.[clase] ?? []).find((c) => !tiene.has(String(c.numero)));
-      if (!pieza) continue;
-      num = pieza.numero;
-    }
+    /* Se busca una pieza del cuadro que el jugador aún no tenga. */
+    const pieza = (estado.cuadro?.[clase] ?? []).find((c) => !tiene.has(String(c.numero)));
+    if (!pieza) continue;
+    const num = pieza.numero;
     yo.bolsa[clase].push(num);
     return { clase, numero: num };
   }
@@ -1433,8 +1306,8 @@ function resolverAcusacion(estado, ac, eventos) {
     const set = tieneDe(p, clase);
     const dados = [];
     for (let i = 0; i < n; i++) {
-      /* No sale de la reserva de la casa: se da una pieza del cuadro que el
-         jugador aún no tenga en el arcón ni haya abierto ya. */
+      /* Se da una pieza del cuadro que el jugador aún no tenga en el arcón ni
+         haya abierto ya. */
       const libres = (estado.cuadro?.[clase] ?? [])
         .map((x) => x.numero ?? x)
         .filter((num) => !set.has(String(num)));
@@ -1616,11 +1489,9 @@ const olimpo = {
       orden,
       nombres: Object.fromEntries(jugadores.map((j) => [j.id, j.nombre])),
       salas: [],
-      reserva: { cofres: [], llaves: [] },
       /* Lo que la noche se llevó y vuelve a la mesa al amanecer (R81). */
       mesa: { dracmas: 0 },
       noche: null,
-      dichos: [],
       jugadores: Object.fromEntries(orden.map((id) => [id, jugadorNuevo()])),
       final: null,
     };
@@ -1881,7 +1752,6 @@ const olimpo = {
     if (accion?.tipo === "continuar") {
       yo.ultimoBotin = null;
       yo.sala = null;
-      yo.castigoRecibido = null;
       return { estado, eventos };
     }
 
@@ -2461,13 +2331,6 @@ const olimpo = {
       };
       estado.cronica.push(visita);
 
-      /* R95: el padre es lo que pasa **de más**, no lo que sustituye: si se
-         aparece le escuchas y además juegas la sala como cualquier otra. Antes
-         la visita se comía la prueba y la entrada, y quien había elegido dos
-         salas solo jugaba una. La visita sigue viva, pero todavía no se cuenta
-         en la crónica: la Sala del Dios no está definida y no puede asomar. */
-      visitaPadre(estado, jugadorId, sala);
-
       /* El Hilo de Ariadna bloquea la entrada: no se juega la prueba ni se
          recogen recompensas; solo se puede finalizar la visita. */
       const hiloBloquea = sala.hilo && sala.hiloDe !== jugadorId;
@@ -2620,7 +2483,6 @@ const olimpo = {
     if (!resultado) return { estado, eventos };
 
     const botin = { ...botinVacio(), ...resultado.botin };
-    const premio = resultado.tipo === "pulso" && resultado.gana && premioDeLaCasa(estado, botin);
 
     /* La crónica cierra la visita con lo que se ha llevado. */
     const ultimaVisita = [...(estado.cronica ?? [])]
@@ -2734,7 +2596,7 @@ const olimpo = {
       eventos.push({
         tipo: "pulso",
         texto: resultado.gana
-          ? `${nombre} para el pulso de la ${sala.nombre} en la franja${premio ? " y la casa le pone una caja más" : ""}.`
+          ? `${nombre} para el pulso de la ${sala.nombre} en la franja.`
           : `${nombre} falla el pulso de la ${sala.nombre} y se lleva la mitad de lo que había.`,
         a: jugadorId,
       });
@@ -2929,7 +2791,6 @@ const olimpo = {
       insignia,
       apodo: estado.apodos?.[jugadorId] ?? null,
       insigniaFalsa: !!insignia && insignia !== linaje,
-      dios: yo.castigoRecibido ? { tipo: "castigo", img: "sala-dios-castigo" } : null,
       farolDesde: estado.farolDesde?.[jugadorId] ?? null,
       hermanos: hermanosDe(estado.linaje ?? {}, jugadorId).map((id) => ({
         id,
@@ -2942,7 +2803,6 @@ const olimpo = {
       abrir: abribles(estado, jugadorId),
       abiertos: yo.abiertos ?? [],
       pistas: yo.cuaderno,
-      dichos: yo.dichos,
       llavesSala: yo.llavesSala.map((id) => ({ id, nombre: nombreSala(estado, id) })),
       reto,
       saqueo,
@@ -3009,7 +2869,6 @@ const olimpo = {
       acusacionHoy: yo.acusacionDia === estado.dia,
       acusadosHoy: [...new Set((estado.acusaciones ?? []).map((ac) => ac.victima))],
       noche: yo.noche ?? null,
-      padreHoy: yo.padreHoy,
       entroHoy: yo.entroHoy,
       /* Cuántas salas del día lleva gastadas, y cuántas le tocan: dos con la
          insignia de su padre, una de farol (R116). El cliente lo usa para la
