@@ -807,7 +807,7 @@ const CSS = `
 .ol-bolsa-flecha-bot{width:100%;height:0;padding-bottom:8.13%;background:url('/app/juegos/olimpo/img/ui/long-arrow.png') center/100% 100% no-repeat;opacity:.6;transform:scaleY(-1)}
 .ol-bolsa-cerrar{position:absolute;top:10px;right:10px;padding:4px 8px;border:0;background:none;color:rgba(242,234,221,.4);font:600 16px/1 ui-monospace,SFMono-Regular,monospace;cursor:pointer;transition:color .15s}
 .ol-bolsa-cerrar:hover{color:rgba(242,234,221,.8)}
-.ol-bolsa-fija{position:fixed;bottom:calc(80px + 2vh + env(safe-area-inset-bottom));right:12px;z-index:38;width:52px;height:52px;padding:0;border-radius:50%;overflow:hidden;border:1px solid var(--oro-suave);background:radial-gradient(circle at 35% 30%,#3a2f22,#0e0b08);box-shadow:0 4px 14px rgba(0,0,0,.55),0 0 12px rgba(230,193,105,.18);cursor:pointer;display:grid;place-items:center}
+.ol-bolsa-fija{position:fixed;bottom:calc(80px + 2vh + env(safe-area-inset-bottom));right:12px;z-index:38;width:52px;height:52px;padding:0;border-radius:50%;overflow:hidden;border:1px solid var(--oro-suave);background:#000;box-shadow:0 4px 14px rgba(0,0,0,.55),0 0 12px rgba(230,193,105,.18);cursor:pointer;display:grid;place-items:center}
 .ol-bolsa-fija img{display:block;width:80%;height:80%;margin:auto;object-fit:contain}
 .ol-bolsa-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
 .ol-bolsa-btns{display:flex;gap:8px;margin-top:4px}
