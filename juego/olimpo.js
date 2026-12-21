@@ -285,6 +285,8 @@ function quitarObjeto(jugador, clave) {
    R80: la insignia no cuenta para salir. Si vuelve la comprobación, se hace en
    `salidaOlimpo`, antes de mirar los altares. */
 const CAMBIO_INSIGNIA = false;
+/* Lo que cuesta el cambio opcional de insignia (no el de la fogata roja). */
+const COSTE_CAMBIO_INSIGNIA = 4;
 
 function puedeCambiarFarol(estado, jugadorId) {
   const yo = estado.jugadores[jugadorId];
@@ -295,8 +297,8 @@ function puedeCambiarFarol(estado, jugadorId) {
   if (estado.cambios[jugadorId] === estado.dia) {
     return { puede: false, motivo: "ya has cambiado de insignia hoy" };
   }
-  /* Con 10 dracmas (o más) se permite cambiar de insignia de forma opcional. */
-  if ((yo?.dracmas ?? 0) >= 10) return { puede: true, motivo: null };
+  /* Con 4 dracmas (o más) se permite cambiar de insignia de forma opcional. */
+  if ((yo?.dracmas ?? 0) >= COSTE_CAMBIO_INSIGNIA) return { puede: true, motivo: null };
   if (!CAMBIO_INSIGNIA) return { puede: false, motivo: "la insignia no se cambia" };
   return { puede: true, motivo: null };
 }
@@ -311,6 +313,20 @@ function nombreDe(estado, id) {
 function diosesEnMesa(estado) {
   const presentes = new Set(Object.values(estado.linaje ?? {}));
   return DIOSES.filter((d) => presentes.has(d));
+}
+
+/* Cambio opcional de insignia (cuesta COSTE_CAMBIO_INSIGNIA dracmas). El
+   obligado por fogata roja no pasa por aquí: su cambio es gratis y lo arma
+   `legales`. */
+function accionesCambioInsignia(estado, jugadorId) {
+  const lista = [];
+  const obligado = (estado.fogataRojaObligados ?? []).includes(jugadorId);
+  if (obligado || !puedeCambiarFarol(estado, jugadorId).puede) return lista;
+  for (const dios of diosesEnMesa(estado)) {
+    if (dios === estado.farol[jugadorId]) continue;
+    lista.push({ tipo: "cambiar_farol", dios, texto: `Cambiar el farol a ${dios} · ${COSTE_CAMBIO_INSIGNIA} dracmas` });
+  }
+  return lista;
 }
 
 /* Cada persona llega sentada con un nombre griego libre: la mesa no ve el de
@@ -1925,7 +1941,11 @@ const olimpo = {
       if (clave === "mascara" && (yo.espejoArmado || yo.mascaraArmada)) continue;
       if (clave === "espejo" && (yo.mascaraArmada || yo.espejoArmado)) continue;
       /* La Antorcha de Hestia solo se usa dentro de una sala, como el Hilo. */
-      if (clave === "antorcha") continue;
+      if (clave === "antorcha") {
+        if (!yo.sala || !(estado.salas ?? []).some((s) => s.id === yo.sala)) continue;
+        acciones.push({ tipo: "usar_objeto", objeto: "antorcha", libre: true, sala: yo.sala, texto: `Usar ${NOMBRE_OBJETO.antorcha ?? "antorcha"}` });
+        continue;
+      }
       acciones.push({ tipo: "usar_objeto", objeto: clave, libre: true, texto: `Usar ${NOMBRE_OBJETO[clave] ?? clave}` });
     }
 
@@ -1994,10 +2014,17 @@ const olimpo = {
       acciones.push({ tipo: "salir_olimpo", libre: true, texto: "Salir del Olimpo" });
     }
 
+    /* Entrar en una sala encantada por el Hilo de Ariadna deja la visita
+       bloqueada: lo único que queda es cerrarla. */
+    if (yo.hiloBloqueado) {
+      return [...acciones, { tipo: "cerrar_sala", libre: true, sala: yo.sala, texto: "Finalizar prueba" }];
+    }
+
     /* R33: la caseta es lo último del turno. Con las salas del día gastadas,
-       el turno no pasa hasta que elijas dónde duermes. */
+       el turno no pasa hasta que elijas dónde duermes. El cambio opcional de
+       insignia sigue disponible aquí: es en «Acciones libres» donde se ve. */
     if (yo.entroHoy) {
-      return [...acciones, ...accionesEscondite(estado, jugadorId)];
+      return [...acciones, ...accionesEscondite(estado, jugadorId), ...accionesCambioInsignia(estado, jugadorId)];
     }
 
     /* R57: con todos los augurios ya no se ofrecen salas ni pruebas. Solo
@@ -2073,15 +2100,7 @@ const olimpo = {
       }
     }
 
-    if (puedeCambiarFarol(estado, jugadorId).puede) {
-      const obligado = (estado.fogataRojaObligados ?? []).includes(jugadorId);
-      if (!obligado) {
-        for (const dios of diosesEnMesa(estado)) {
-          if (dios === estado.farol[jugadorId]) continue;
-          acciones.push({ tipo: "cambiar_farol", dios, texto: `Cambiar el farol a ${dios}` });
-        }
-      }
-    }
+    acciones.push(...accionesCambioInsignia(estado, jugadorId));
 
     if (yo.padreRegalo) {
       acciones.push({ tipo: "agradecer_padre", libre: true, texto: "Gracias, padre" });
@@ -2695,8 +2714,9 @@ const olimpo = {
       estado.farol[jugadorId] = accion.dios;
       estado.cambios[jugadorId] = estado.dia;
       estado.farolDesde[jugadorId] = estado.dia;
+      yo.dracmas = (yo.dracmas ?? 0) - COSTE_CAMBIO_INSIGNIA;
       apuntarPanteon(estado, accion.dios, "insignia", `${nombre} ha cambiado su insignia a ${accion.dios}.`, { jugadorId });
-      avisar(estado, jugadorId, `Tu insignia ha cambiado a ${accion.dios}.`);
+      avisar(estado, jugadorId, `Tu insignia ha cambiado a ${accion.dios}. Te cuesta ${COSTE_CAMBIO_INSIGNIA} dracmas.`);
       eventos.push({
         tipo: "farol",
         texto: `${nombre} cambia su insignia por la de ${accion.dios}.`,

@@ -925,7 +925,7 @@ nueva para R17, si te parece:
     cambio ir de farol deja **fuera de la validación** para siempre. Se resuelve
     al cerrar la condición —lo más probable, con la segunda: volver a la casa
     propia al quedar en evidencia—.
-  - En el motor está apagado con `CAMBIO_INSIGNIA = false` (`olimpo.js`).
+  - En el motor, el cambio opcional cuesta **4 dracmas** (`COSTE_CAMBIO_INSIGNIA`, `olimpo.js`) y se ofrece en «Acciones libres» cuando ya has entrado en sala. El cambio obligado por fogata roja es gratis.
 - **R123 [CERRADA]** **O monstruo o ladrones, nunca las dos cosas.** Si esa
   noche **algún farsante ha marcado a alguien** para robar, **el monstruo no
   entra**: la noche es de los ladrones. Si no roba nadie, entra el monstruo

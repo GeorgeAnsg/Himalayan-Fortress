@@ -2253,8 +2253,14 @@ export function pintar(contenedor, { publica, privada: privadaOriginal, jugadore
   };
   const alAccion = (a) => {
     console.log("[OLIMPO-CLIENTE] accion", sandbox ? "sandbox" : "servidor", JSON.stringify(a));
-    if (!sandbox) { alAccionExterno?.(a); return; }
-    manejarSandbox(a);
+    if (sandbox) { manejarSandbox(a); return; }
+    const r = alAccionExterno?.(a);
+    /* Si el servidor rechaza la jugada no llega estado nuevo: se repinta para
+       devolver los botones que se deshabilitaron al enviarla. */
+    if (r && typeof r.then === "function") {
+      const volver = (res) => { if (res?.error && contenedor.isConnected) repintar(); };
+      r.then(volver, () => { if (contenedor.isConnected) repintar(); });
+    }
   };
   const privada = sandbox ? { ...privadaOriginal, ...datosSandbox() } : privadaOriginal;
   if (sandbox) {
@@ -2471,6 +2477,9 @@ export function pintar(contenedor, { publica, privada: privadaOriginal, jugadore
   /* Mientras el hijo de la fogata azul no recoja su regalo, el robo espera
      (igual que con el regalo de la fogata verde). */
   const regaloAzulPendiente = esHijoAzul && !!privada?.regaloAzul;
+  /* Hijo de la fogata verde: lo es solo quien lleva la insignia de esa casa
+     (o quien aún tiene el regalo de hoy pendiente), no todo el mundo. */
+  const esHijoVerde = !!privada?.fogataVerde || !!privada?.regaloVerde;
   /* El stepper manda: las acciones de un paso solo salen cuando es el paso actual. */
   const regaloVerdePendiente = !!privada?.regaloVerde;
   const puedeRobarAhora = roboEnCurso && !regaloVerdePendiente && !regaloAzulPendiente && !cambioRojoPendiente;
@@ -2496,10 +2505,7 @@ export function pintar(contenedor, { publica, privada: privadaOriginal, jugadore
   /* Lista de acciones del panteón para el subtexto del paso "Panteón". */
   const accionesPanteon = [];
   if (privada?.fogataRojaObligado) accionesPanteon.push("Cambio insignia");
-  if (privada?.fogataVerde) {
-    const esHijoVerde = String(privada?.insignia ?? "").toLowerCase() === String(insigniaActual ?? "").toLowerCase();
-    if (esHijoVerde) accionesPanteon.push("Regalo");
-  }
+  if (esHijoVerde) accionesPanteon.push("Regalo");
   if (privada?.insigniaFalsa && hayGenteEnSala) accionesPanteon.push("Robo");
   const acusPendientesGuia = privada?.acusacionesPendientes ?? [];
   if (acusPendientesGuia.length) accionesPanteon.push("Acusación");
@@ -2555,11 +2561,8 @@ ${pasosGuia
   if (privada?.fogataRojaObligado) {
     pasosAcciones.push({ etiqueta: "Cambiar insignia", hecho: !!privada?.cambioInsigniaPendiente, ahora: !privada?.cambioInsigniaPendiente });
   }
-  if (privada?.fogataVerde) {
-    const esHijoVerde = String(privada?.insignia ?? "").toLowerCase() === String(insigniaActual ?? "").toLowerCase();
-    if (esHijoVerde) {
-      pasosAcciones.push({ etiqueta: "Recoger regalo", hecho: !privada?.regaloVerde, ahora: !!privada?.regaloVerde });
-    }
+  if (esHijoVerde) {
+    pasosAcciones.push({ etiqueta: "Recoger regalo", hecho: !privada?.regaloVerde, ahora: !!privada?.regaloVerde });
   }
   if (esHijoAzul) {
     const azulHecho = !privada?.regaloAzul || !!privada?.escondite;
@@ -3576,10 +3579,10 @@ ${pasosAcciones
               : `<p class="ol-nota ol-centrado" style="margin:0;">No tienes objetos que usar ahora.</p>`}
           ${privada?.mascaraArmada || privada?.espejoArmado ? `<p class="ol-nota ol-centrado" style="margin:6px 0 0;font-size:11px;">Preparado: ${[privada?.mascaraArmada ? "Máscara de Proteo" : "", privada?.espejoArmado ? "Espejo de Hécate" : ""].filter(Boolean).join(", ")}</p>` : ""}
           </div>
-          ${(privada?.dracmas ?? 0) >= 10 && acciones.some((a) => a.tipo === "cambiar_farol")
+          ${!privada?.fogataRojaObligado && (privada?.dracmas ?? 0) >= 4 && acciones.some((a) => a.tipo === "cambiar_farol")
             ? `<div class="ol-acciones-sub">
-                <h5>Cambiar insignia · 10 dracmas</h5>
-                <p class="ol-nota" style="margin:0;">Puedes cambiarte de insignia porque tienes 10 dracmas o más. Elige una (efectivo ahora):</p>
+                <h5>Cambiar insignia · 4 dracmas</h5>
+                <p class="ol-nota" style="margin:0;">Puedes cambiarte de insignia por 4 dracmas. Elige una (efectivo ahora):</p>
                 <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;">
                   ${DIOSES_OLIMPO
                     .filter((d) => d !== (privada?.insignia ?? privada?.linaje))
@@ -3613,7 +3616,7 @@ ${pasosAcciones
           <button class="ol-parar ol-llevar" type="button" data-noche-abrir style="width:100%"${bloqueoNoche ? " disabled" : ""}>Elegir dónde pasar la noche</button>
           <p class="ol-nota ol-centrado" style="margin:0;">${esc(bloqueoNoche || "Cuando termines en el Panteón, elige dónde duermes.")}</p>
         </section>` : ""}
-        ${(privada?.entroHoy && ((privada?.fogataRoja && !(privada?.fogataRojaObligado && privada?.cambioInsigniaPendiente)) || (privada?.fogataAzul && (esHijoAzul ? !!privada?.regaloAzul : !roboPasado)) || (privada?.fogataVerde && (!!privada?.regaloVerde || String(privada?.insignia ?? "").toLowerCase() !== String(insigniaActual ?? "").toLowerCase()))))
+        ${(privada?.entroHoy && ((privada?.fogataRoja && !(privada?.fogataRojaObligado && privada?.cambioInsigniaPendiente)) || (privada?.fogataAzul && (esHijoAzul ? !!privada?.regaloAzul : !roboPasado)) || esHijoVerde))
           ? `<div class="ol-fogatas-bloque" style="margin:10px 0;padding:12px;border:1px solid rgba(230,193,105,.3);border-radius:10px;background:rgba(230,193,105,.05);display:flex;flex-direction:column;gap:10px;text-align:center;">
               ${privada?.fogataRoja && !(privada?.fogataRojaObligado && privada?.cambioInsigniaPendiente)
                 ? `<h4 style="margin:0;font-size:14px;color:#e77a5a;">FOGATA ROJA, TRAICIÓN</h4>${privada?.fogataRojaObligado
@@ -3621,7 +3624,7 @@ ${pasosAcciones
                          <button class="ol-parar ol-llevar" type="button" data-abrir-insignia>Cambiar insignia</button>`
                       : `<p class="ol-nota" style="margin:0;color:rgba(242,234,221,.7);">No has sido elegido para el cambio de insignia.</p>`}
                 ` : ""}
-              ${privada?.fogataVerde && !cambioRojoPendiente && (!!privada?.regaloVerde || String(privada?.insignia ?? "").toLowerCase() !== String(insigniaActual ?? "").toLowerCase())
+              ${esHijoVerde && !cambioRojoPendiente
                 ? `<div style="padding:8px;border:1px solid rgba(64,201,162,.4);border-radius:8px;background:rgba(64,201,162,.08);">
                     <h4 style="margin:0 0 6px;font-size:14px;color:#40c9a2;text-transform:uppercase;">FOGATA VERDE</h4>
                     ${privada?.regaloVerde
