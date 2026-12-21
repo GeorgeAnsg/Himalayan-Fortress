@@ -2308,7 +2308,8 @@ export function pintar(contenedor, { publica, privada: privadaOriginal, jugadore
      primero. */
   /* La crónica personal: solo tus visitas, para que sigas la pista de las
      cajas y llaves que has recogido. */
-  const cronicaPersonal = cronica.filter((c) => c.jugadorId === tu);
+  /* Los regalos de la fogata verde (altar) no van a «Aprendizaje del Olimpo». */
+  const cronicaPersonal = cronica.filter((c) => c.jugadorId === tu && c.tipo !== "regalo");
   const diasCronica = (() => {
     const porDia = new Map();
     for (const c of cronicaPersonal) {
