@@ -3773,6 +3773,7 @@ ${pasosAcciones
                     <div style="grid-column:1/-1;position:relative;display:flex;justify-content:center;">
                       <span class="ol-sospecha-titulo">Oráculo</span>
                       ${hechaHoy(j.id) ? `<span class="ol-sospecha-hecha">Hecho por hoy</span>` : ""}
+                      ${cambiosSospechasHoy >= limiteSospechasDia ? `<span class="ol-sospecha-hecha">4 cambios por turno</span>` : ""}
                     </div>
                     ${["Zeus","Atenea","Ares","Afrodita","Hades"].map((dios) =>
                       `<button class="ol-sospecha-ins${sospechado === dios ? " on" : ""}" type="button"${hechaHoy(j.id) || cambiosSospechasHoy >= limiteSospechasDia ? " disabled" : ""} data-sospecha="${esc(j.id)}" data-sospecha-dios="${esc(dios)}">
