@@ -2378,6 +2378,9 @@ const olimpo = {
       yo.sospechas ??= {};
       yo.sospechasHechas ??= {};
       let aplicado = false;
+      /* Hasta 4 cambios de sospecha por día en total (no uno por semidiós). */
+      const cambiosHoy = Object.keys(yo.sospechasHechas ?? {}).filter((k) => yo.sospechasHechas[k] === estado.dia).length;
+      let cambiosEnEstePase = 0;
       for (const id of otros) {
         const dios = sos[id] ?? null;
         if (!dios) continue;
@@ -2385,9 +2388,12 @@ const olimpo = {
         if (yo.sospechasHechas[id] === estado.dia) continue;
         /* Tocar la insignia que ya tenías no gasta el intento del día. */
         if (yo.sospechas[id] === dios) continue;
+        /* Límite diario: 4 cambios en total. */
+        if (cambiosHoy + cambiosEnEstePase >= 4) continue;
         yo.sospechas[id] = dios;
         yo.sospechasHechas[id] = estado.dia;
         aplicado = true;
+        cambiosEnEstePase++;
       }
       if (!aplicado) return { estado, eventos };
       let aciertos = 0;
