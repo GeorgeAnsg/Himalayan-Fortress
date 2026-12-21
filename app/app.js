@@ -203,6 +203,10 @@ function alMesa(vista) {
     }
   }
 
+  /* Una prueba en marcha no se repinta por las jugadas de otros: su cuenta
+     atrás volvería a empezar. El estado nuevo ya está guardado en `mesa`. */
+  if (vista.fase === "jugando" && vistaJuego.frenaRepintado?.(vista)) return;
+
   if (vista.fase === "vestibulo") pintarVestibulo();
   else pintarMesa();
 }

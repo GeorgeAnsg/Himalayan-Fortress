@@ -176,7 +176,11 @@ Marcas: `[CERRADA]` · `[PROPUESTA]` · `[ABIERTA]`
   otros eligen sala. Abrir entrega la pista al cuaderno y aparta cofre y llave a
   **usados**: ya no se pueden abrir más, pero siguen en el arcón y sirven para
   forjar. Si vuelves a conseguir ese mismo cofre o llave, la copia nueva se
-  queda en el arcón como una pieza más.
+  queda en el arcón como una pieza más. Si ya tienes el augurio de ese número
+  por otra vía (el padre, una recompensa), el cofre **no se puede abrir**
+  aunque tengas su cofre y su llave: se quedan en el arcón para forjar.
+  **Forjar** cambia dos piezas iguales o tres distintas por una pieza que falte
+  de esa clase, y cuesta **2 dracmas**.
 - **R85 [CERRADA]** Las llaves de cofre salen **solo del reparto del amanecer**
   (R81): no se compran, no se ganan, no se fabrican. La cadena sigue cerrada
   —una llave = un cofre = una pista (R14)— y lo único que se compra son llaves de
@@ -279,11 +283,12 @@ Marcas: `[CERRADA]` · `[PROPUESTA]` · `[ABIERTA]`
   - **Revisada por R117:** esta es la regla del ladrón de las **Manos**. El
     **farsante** roba de otra manera: por casetas y una cosa por cabeza.
 - **R43 [CERRADA]** Si se equivoca de escondite **no roba y queda expuesto**: al
-  amanecer se sabe que estuvo allí. Pierde la noche y la cara, pero conserva las
-  Manos.
-- **R44 [CERRADA]** Las Manos **no se gastan**: quien las tiene roba todas las
-  noches que quiera mientras las conserve. Hay **un solo par** en la mesa: si se
-  pierde —se lo roban, se queda sin él— no hay otro.
+  amanecer se sabe que estuvo allí. Pierde la noche y la cara; las Manos ya se
+  han gastado al usarlas.
+- **R44 [CERRADA, revisada]** Las Manos son de **un solo uso**: se gastan al
+  usarlas. Hay que usarlas antes de elegir caseta y habilitan el robo **solo
+  esa noche**; al amanecer el permiso se desactiva. Hay **un solo par** en la
+  mesa: si se pierde —se lo roban, se queda sin él— no hay otro.
 
 ## 7. Objetos
 
@@ -291,9 +296,10 @@ Marcas: `[CERRADA]` · `[PROPUESTA]` · `[ABIERTA]`
   insignia real de otro jugador sin que se entere.
 - **R46 [CERRADA]** **Enmascarar pista** y **Cubrir escondite** son objetos de la
   Sala del Dios.
-- **R47 [CERRADA]** **Manos** de ladrón: objeto que habilita el robo nocturno.
+- **R47 [CERRADA]** **Manos** de ladrón: objeto de un solo uso que habilita el
+  robo nocturno de esa noche. Se usa antes de elegir caseta y se gasta (R44).
 - **R48 [CERRADA]** Los objetos **se gastan al usarlos**, y hay **una sola copia
-  de cada uno** por partida. Las Manos son la excepción y no se gastan (R44).
+  de cada uno** por partida. Las Manos también se gastan (R44).
 - **R49 [CERRADA]** El Cristal **pregunta una cosa**: quien lo usa elige si mira
   el **linaje real** o la **insignia real**, y ve solo eso. El espiado **no
   recibe aviso**: si quiere saber que lo han mirado, tendrá que deducirlo.
@@ -332,8 +338,12 @@ Marcas: `[CERRADA]` · `[PROPUESTA]` · `[ABIERTA]`
   que sale en tu turno, junto a «Realizar pruebas». Comprueba la tabla entera —los
   cinco altares y sus cinco categorías— y no gasta jugada. La insignia no se
   comprueba (R80).
-- **R57b [CERRADA]** La salida se pide **en el Olimpo, en tu turno**, no dentro de
-  una sala. Si la tabla no está completa, el botón no deja presentarla.
+- **R57b [CERRADA, revisada]** La salida se pide **en el Olimpo, en tu turno**, no dentro de
+  una sala. El botón **solo aparece cuando tienes todos los augurios** (todas
+  las pistas del cuadro en el cuaderno); si falta alguno, no se muestra. Con
+  todos los augurios, la vista del Olimpo se queda **sin salas ni botón de
+  pruebas**: solo el mapa con las insignias, debajo el botón de salir y la
+  crónica. Si la tabla no está completa, el botón no deja presentarla.
 - **R58 [CERRADA]** Acierto = victoria. Fallo por pista falsa = rechazo y
   penalización.
 - **R59 [CERRADA, revisada]** Fallar la validación cuesta **dos días**: si fallas

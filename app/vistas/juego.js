@@ -60,6 +60,14 @@ export function esperarVestibulo(id) {
 /* El juego cuelga de <body> el menú, la mano, los paneles, el cielo y sus
    modales. Al salir de la mesa o al volver al vestíbulo hay que retirarlos:
    vaciar #pantalla no se los lleva, y se quedaban encima del inicio. */
+/* Si el tablero tiene una prueba en marcha, la app no lo repinta ante cambios
+   de la mesa que no sean cerrar esa prueba (por ejemplo, jugadas de otros). */
+export function frenaRepintado(mesa) {
+  const id = mesa?.juego?.id;
+  const mod = id ? tableros.get(id) : null;
+  return !!mod?.frenaRepintado?.(mesa);
+}
+
 export function limpiar() {
   /* La música del juego se para ANTES de quitar el nodo: un <audio> sacado del
      documento sigue sonando. */

@@ -95,13 +95,18 @@ export const ELECCIONES = 3;
    jornadas, no la compra de la primera mañana. */
 export const PRECIOS = [5, 3, 3, 3, 2, 1];
 
-/* Los cuatro objetos de la partida, con una sola copia de cada uno (R48). */
+/* Los diez objetos de la partida: una sola copia de cada uno. */
 export const OBJETOS = [
-  "cristal", "cristal",
-  "enmascarar", "enmascarar",
-  "antorcha", "antorcha",
-  "manos", "manos",
-  "hilo", "hilo",
+  "cristal",
+  "enmascarar",
+  "antorcha",
+  "manos",
+  "hilo",
+  "escudo",
+  "daga",
+  "mascara",
+  "espejo",
+  "balanza",
 ];
 
 export const NOMBRE_OBJETO = {
@@ -110,6 +115,11 @@ export const NOMBRE_OBJETO = {
   antorcha: "Antorcha de Hestia",
   manos: "Manos de ladrón",
   hilo: "Hilo de Ariadna",
+  escudo: "Escudo de la Égida",
+  daga: "Daga de Célix",
+  mascara: "Máscara de Proteo",
+  espejo: "Espejo de Hécate",
+  balanza: "Balanza de Temis",
 };
 
 /* Las doce salas del Olimpo —seis abiertas y seis de pago (R88)—, como las
@@ -432,10 +442,11 @@ export function repartir({ semilla, dia, cofres = [], llaves = [], objetos = OBJ
     capacidades[elegido]--;
   }
 
-  /* Los objetos que aún no tiene nadie, en salas distintas. */
+  /* Los objetos que aún no tiene nadie: primero uno por sala y, si sobran,
+     se reparten en salas distintas hasta colocar todos. */
   const sitios = barajar(salas.map((_, i) => i), r);
-  objetos.slice(0, sitios.length).forEach((objeto, j) => {
-    salas[sitios[j]].contenido.objetos.push(objeto);
+  objetos.forEach((objeto, j) => {
+    salas[sitios[j % sitios.length]].contenido.objetos.push(objeto);
   });
 
   /* La balanza se sirve en dos montones desde el reparto del día. */
