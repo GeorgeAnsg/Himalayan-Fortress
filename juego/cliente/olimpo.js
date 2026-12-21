@@ -3603,6 +3603,10 @@ ${pasosAcciones
               : `<p class="ol-nota ol-centrado" style="margin:0;">No tienes objetos que usar ahora.</p>`}
           ${privada?.mascaraArmada || privada?.espejoArmado ? `<p class="ol-nota ol-centrado" style="margin:6px 0 0;font-size:11px;">Preparado: ${[privada?.mascaraArmada ? "Máscara de Proteo" : "", privada?.espejoArmado ? "Espejo de Hécate" : ""].filter(Boolean).join(", ")}</p>` : ""}
           </div>
+          ${acciones.some((a) => a.tipo === "preguntar_ubicacion") ? `<div class="ol-acciones-sub">
+            <h5>Preguntar a tus hermanos</h5>
+            <div class="ol-acciones-botones">${acciones.filter((a) => a.tipo === "preguntar_ubicacion").map((a) => `<button class="ol-parar" type="button" data-preguntar="${a.numero}" style="font-size:12px;">Cofre/llave ${a.numero}</button>`).join("")}</div>
+          </div>` : ""}
           ${!privada?.fogataRojaObligado && (privada?.dracmas ?? 0) >= 4 && acciones.some((a) => a.tipo === "cambiar_farol")
             ? `<div class="ol-acciones-sub">
                 <h5>Cambiar insignia · 4 dracmas</h5>
@@ -5340,6 +5344,16 @@ ${pasosAcciones
   for (const boton of contenedor.querySelectorAll("[data-cambio]")) {
     boton.addEventListener("click", () => {
       const accion = acciones.find((a) => a.tipo === "cambiar_farol" && a.dios === boton.dataset.cambio);
+      if (!accion) return;
+      esperando();
+      alAccion?.(accion);
+    });
+  }
+
+  for (const boton of contenedor.querySelectorAll("[data-preguntar]")) {
+    boton.addEventListener("click", () => {
+      const numero = Number(boton.dataset.preguntar);
+      const accion = acciones.find((a) => a.tipo === "preguntar_ubicacion" && a.numero === numero);
       if (!accion) return;
       esperando();
       alAccion?.(accion);

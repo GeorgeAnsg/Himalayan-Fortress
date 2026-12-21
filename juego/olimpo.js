@@ -1042,6 +1042,53 @@ function auguriosTiene(yo) {
 
 /* Qué cofres puede abrir ahora mismo: cofre y llave del mismo número, en la
    bolsa o en el estante, y sin tener ya su augurio (R14, R84). */
+/* Dónde está ahora mismo una pieza (cofre o llave) del cuadro: en una sala
+   (contenido, huecos o montones) o en manos de un jugador. */
+function ubicacionPieza(estado, numero) {
+  const n = Number(numero);
+  for (const id of estado.orden ?? []) {
+    const yo = estado.jugadores?.[id];
+    if (!yo) continue;
+    const enInventario = [
+      ...(yo.bolsa?.cofres ?? []),
+      ...(yo.estante?.cofres ?? []),
+      ...(yo.usados?.cofres ?? []),
+      ...(yo.bolsa?.llaves ?? []),
+      ...(yo.estante?.llaves ?? []),
+      ...(yo.usados?.llaves ?? []),
+    ];
+    if (enInventario.includes(n)) {
+      return { tipo: "jugador", id, nombre: nombreDe(estado, id) };
+    }
+  }
+  for (const sala of estado.salas ?? []) {
+    const contenido = sala.contenido ?? {};
+    if ((contenido.cofres ?? []).includes(n) || (contenido.llaves ?? []).includes(n)) {
+      return { tipo: "sala", id: sala.id, nombre: sala.nombre };
+    }
+    for (const h of sala.huecos ?? []) {
+      if ((h.cofres ?? []).includes(n) || (h.llaves ?? []).includes(n)) {
+        return { tipo: "sala", id: sala.id, nombre: sala.nombre };
+      }
+    }
+    for (const m of sala.montones ?? []) {
+      if ((m.cofres ?? []).includes(n) || (m.llaves ?? []).includes(n)) {
+        return { tipo: "sala", id: sala.id, nombre: sala.nombre };
+      }
+    }
+  }
+  return null;
+}
+
+/* Si un hermano sabe dónde está la pieza: la tiene él, o ha visitado la sala
+   donde ahora está. */
+function hermanoSabe(estado, hermanoId, ubic) {
+  if (!ubic) return false;
+  if (ubic.tipo === "jugador") return ubic.id === hermanoId;
+  const yo = estado.jugadores?.[hermanoId];
+  return Array.isArray(yo?.visitadasSiempre) && yo.visitadasSiempre.includes(ubic.id);
+}
+
 function abribles(estado, jugadorId) {
   const yo = estado.jugadores[jugadorId];
   if (!yo) return [];
@@ -1980,6 +2027,17 @@ const olimpo = {
       acciones.push({ tipo: "recoger_regalo_azul", libre: true, texto: "Recoger el regalo de la fogata azul" });
     }
 
+    /* Preguntar a los hermanos por un cofre o llave que aún no tengas. */
+    const hermanosPreg = hermanosDe(estado.linaje ?? {}, jugadorId);
+    if (hermanosPreg.length) {
+      const conocidosPreg = auguriosTiene(yo);
+      const totalPreg = estado.cuadro?.pistas?.length ?? 0;
+      for (let n = 1; n <= totalPreg; n++) {
+        if (conocidosPreg.has(n)) continue;
+        acciones.push({ tipo: "preguntar_ubicacion", numero: n, libre: true, texto: `Preguntar por el cofre/llave ${n}` });
+      }
+    }
+
     /* Sospechas: se guardan en cualquier momento y no gastan turno. */
     acciones.push({ tipo: "marcar_sospechas", libre: true, texto: "Guardar sospechas" });
     if ((yo.recompensasPendientes ?? []).length) {
@@ -2416,6 +2474,29 @@ const olimpo = {
       eventos.push({ tipo: "regalo", texto: `${nombre} recoge el regalo de la fogata azul: una sala más mañana.` });
       return { estado, eventos };
     }
+    if (accion?.tipo === "preguntar_ubicacion") {
+      const numero = Number(accion.numero);
+      const hermanos = hermanosDe(estado.linaje ?? {}, jugadorId);
+      const ubic = ubicacionPieza(estado, numero);
+      const respuestas = [];
+      for (const hid of hermanos) {
+        if (!hermanoSabe(estado, hid, ubic)) continue;
+        const donde =
+          ubic?.tipo === "jugador"
+            ? ubic.id === hid
+              ? "lo tiene él"
+              : `lo tiene ${ubic.nombre}`
+            : ubic?.nombre ?? "no se sabe dónde está";
+        respuestas.push(`${nombreDe(estado, hid)}: ${donde}`);
+      }
+      if (!respuestas.length) {
+        avisar(estado, jugadorId, `Ningún hermano sabe dónde está el cofre/llave ${numero}.`);
+      } else {
+        avisar(estado, jugadorId, `Cofre/llave ${numero}: ${respuestas.join("; ")}.`);
+      }
+      return { estado, eventos };
+    }
+
     if (accion?.tipo === "recoger_regalo") {
       const r = yo.regaloVerde;
       if (!r) return { estado, eventos };
