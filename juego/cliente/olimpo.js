@@ -807,8 +807,8 @@ const CSS = `
 .ol-bolsa-flecha-bot{width:100%;height:0;padding-bottom:8.13%;background:url('/app/juegos/olimpo/img/ui/long-arrow.png') center/100% 100% no-repeat;opacity:.6;transform:scaleY(-1)}
 .ol-bolsa-cerrar{position:absolute;top:10px;right:10px;padding:4px 8px;border:0;background:none;color:rgba(242,234,221,.4);font:600 16px/1 ui-monospace,SFMono-Regular,monospace;cursor:pointer;transition:color .15s}
 .ol-bolsa-cerrar:hover{color:rgba(242,234,221,.8)}
-.ol-bolsa-fija{position:fixed;top:calc(74px + env(safe-area-inset-top));right:12px;z-index:38;width:52px;height:52px;padding:0;border-radius:50%;overflow:hidden;border:1px solid var(--oro-suave);background:radial-gradient(circle at 35% 30%,#3a2f22,#0e0b08);box-shadow:0 4px 14px rgba(0,0,0,.55),0 0 12px rgba(230,193,105,.18);cursor:pointer;display:grid;place-items:center}
-.ol-bolsa-fija img{display:block;width:100%;height:100%;object-fit:cover}
+.ol-bolsa-fija{position:fixed;bottom:calc(80px + env(safe-area-inset-bottom));right:12px;z-index:38;width:52px;height:52px;padding:0;border-radius:50%;overflow:hidden;border:1px solid var(--oro-suave);background:radial-gradient(circle at 35% 30%,#3a2f22,#0e0b08);box-shadow:0 4px 14px rgba(0,0,0,.55),0 0 12px rgba(230,193,105,.18);cursor:pointer;display:grid;place-items:center}
+.ol-bolsa-fija img{display:block;width:80%;height:80%;margin:auto;object-fit:contain}
 .ol-bolsa-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
 .ol-bolsa-btns{display:flex;gap:8px;margin-top:4px}
 .ol-bolsa-btns .ol-parar{flex:1;min-height:52px;font-size:13px}
@@ -3700,6 +3700,20 @@ ${pasosAcciones
 
       </section></div>
 
+      <div class="ol-vista" data-vista="reglas"><section class="ol-bloque">
+        <h3 class="ol-h3 ol-centrado ol-h3-pistas">Reglas</h3>
+        <div class="ol-carta"><div><b>Objetivo</b><p>Gana quien primero presenta la tabla entera en la Sala Final (botón «Salir del Olimpo»). La tabla es un acertijo de lógica: cinco altares y cinco categorías (dios, objeto, criatura, vigilia y poder). Cada altar tiene un valor de cada categoría. Si fallas, esperas dos días para volver a intentarlo.</p></div></div>
+        <div class="ol-carta"><div><b>Dios e insignia</b><p>Cada jugador desciende de un dios y su linaje es secreto. Al empezar eliges la insignia que llevas: la de tu dios o la de otro. La insignia solo engaña: tu casa es la de tu linaje. Llevar tu insignia te deja entrar en dos salas al día; con una ajena, en una. Si ya has entrado en sala, puedes cambiar tu insignia por 4 dracmas (una vez al día) en «Acciones libres». Si la fogata roja te obliga a cambiarla, el cambio es gratis.</p></div></div>
+        <div class="ol-carta"><div><b>El día y las salas</b><p>Los turnos rotan cada amanecer. En tu turno eliges una sala: las abiertas son gratis y las de pago piden su llave, que se compra con dracmas. Al entrar haces la prueba y te llevas lo que hay: cofres, llaves, dracmas y objetos. En una búsqueda eliges 3 de los 5 escondites; en un pulso tienes que acertar 3 paradas. Al amanecer, todo el juego vuelve a las salas para todos, pero lo que ya has cogido no se te vuelve a ofrecer.</p></div></div>
+        <div class="ol-carta"><div><b>Bolsa y arcón</b><p>Lo que coges va a tu bolsa y es lo único que te pueden robar de noche. Si amanece contigo, pasa al arcón de tu cabaña, que es seguro. En la bolsa y en el arcón tienes los objetos, los cofres y las llaves.</p></div></div>
+        <div class="ol-carta"><div><b>Cofres, llaves y augurios</b><p>Cada cofre se abre con la llave del mismo número y te da una pista verdadera (un augurio), que se copia en tu cuaderno. Hay tantos cofres como pistas. Un cofre abierto ya no vale nada, pero cofre y llave usados sirven para forjar. Con dos piezas iguales o tres distintas forjas una pieza que te falte, por 2 dracmas.</p></div></div>
+        <div class="ol-carta"><div><b>Acusaciones</b><p>Puedes acusar a otro de traición si llevas tu insignia de verdad y estáis en la misma sala. La acusación de mesa cuesta 2 dracmas y la votan los que están en la sala: gana si hay más votos a favor que en contra. La acusación directa cuesta 4 dracmas y se resuelve sin votación. Si quien acusa acierta y el acusado lleva insignia falsa, queda desenmascarado y vuelve a su insignia de verdad. La Máscara y el Espejo pueden anular una acusación.</p></div></div>
+        <div class="ol-carta"><div><b>La noche</b><p>Al acabar tu turno eliges una caseta del campamento. El monstruo entra en varias casetas: si duermes en la suya, pierdes una cosa de la bolsa. Con las Manos de ladrón puedes robar a alguien esa noche. Quien lleva insignia falsa (el farsante) puede robar hasta a dos personas de su sala, y su caseta se elige a la vista. El Escudo, la Daga y el Velo de Nix te protegen esa noche.</p></div></div>
+        <div class="ol-carta"><div><b>Las fogatas</b><p>Cada día arde una fogata en la sala de tu dios. Verde: sus hijos reciben un cofre o una llave del altar. Azul: sus hijos reciben una sala más para el día siguiente. Roja: los elegidos tienen que cambiar de insignia antes de dormir.</p></div></div>
+        <div class="ol-carta"><div><b>Salir del Olimpo</b><p>Cuando tengas todos los augurios en tu cuaderno, en tu turno aparece «Salir del Olimpo». Si la tabla de los altares cuadra, ganas la partida; si no cuadra, no puedes presentarla o te penalizan con dos días de espera.</p></div></div>
+        ${guiaObjetosHTML(new Set([...(bolsa?.objetos ?? []), ...(estante?.objetos ?? [])].map((o) => o?.clave ?? o)))}
+      </section></div>
+
       <div class="ol-vista" data-vista="cabana"><section class="ol-bloque">
         <nav class="ol-cabana-subnav">
           <button class="ol-cabana-tab${cabanaPanelActivo === "sospechas" ? " on" : ""}" type="button" data-cabana-tab="sospechas">Semidioses</button>
@@ -4036,12 +4050,6 @@ ${pasosAcciones
         </div>
       </section>
 
-      <section class="ol-hoja" data-hoja="reglas" hidden>
-        <button class="ol-bolsa-cerrar" type="button" data-hoja-btn="reglas">✕</button>
-        <h3 class="ol-h3 ol-centrado ol-h3-pistas">Reglas</h3>
-        ${guiaObjetosHTML(new Set([...(bolsa?.objetos ?? []), ...(estante?.objetos ?? [])].map((o) => o?.clave ?? o)))}
-      </section>
-
       <section class="ol-hoja" data-hoja="ciclo" hidden>
         <h3 class="ol-h3">Ciclo de partida</h3>
         <ul class="ol-mapa">
@@ -4071,7 +4079,7 @@ ${pasosAcciones
         </button>
                  <button class="ol-menu-btn" type="button" data-vista-btn="cabana" ${enSala || enFarol ? "disabled" : ""}>Cabaña${abribles.length ? `<span class="ol-cabana-tab-cuenta">${abribles.length}</span>` : ""}</button>
                    ${PRUEBAS_VISIBLE ? `<button class="ol-menu-btn" type="button" data-vista-btn="pruebas" ${enSala || enFarol ? "disabled" : ""}>Pruebas</button>` : ""}
-        <button class="ol-menu-btn" type="button" data-hoja-btn="reglas" ${enFarol ? "disabled" : ""}>Reglas</button>
+        <button class="ol-menu-btn" type="button" data-vista-btn="reglas" ${enSala || enFarol ? "disabled" : ""}>Reglas</button>
       </nav>
     </div>`;
 
