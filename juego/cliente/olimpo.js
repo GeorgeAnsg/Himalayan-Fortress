@@ -807,6 +807,8 @@ const CSS = `
 .ol-bolsa-flecha-bot{width:100%;height:0;padding-bottom:8.13%;background:url('/app/juegos/olimpo/img/ui/long-arrow.png') center/100% 100% no-repeat;opacity:.6;transform:scaleY(-1)}
 .ol-bolsa-cerrar{position:absolute;top:10px;right:10px;padding:4px 8px;border:0;background:none;color:rgba(242,234,221,.4);font:600 16px/1 ui-monospace,SFMono-Regular,monospace;cursor:pointer;transition:color .15s}
 .ol-bolsa-cerrar:hover{color:rgba(242,234,221,.8)}
+.ol-bolsa-fija{position:fixed;top:calc(74px + env(safe-area-inset-top));right:12px;z-index:38;width:52px;height:52px;padding:0;border-radius:50%;overflow:hidden;border:1px solid var(--oro-suave);background:radial-gradient(circle at 35% 30%,#3a2f22,#0e0b08);box-shadow:0 4px 14px rgba(0,0,0,.55),0 0 12px rgba(230,193,105,.18);cursor:pointer;display:grid;place-items:center}
+.ol-bolsa-fija img{display:block;width:100%;height:100%;object-fit:cover}
 .ol-bolsa-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
 .ol-bolsa-btns{display:flex;gap:8px;margin-top:4px}
 .ol-bolsa-btns .ol-parar{flex:1;min-height:52px;font-size:13px}
@@ -1395,6 +1397,25 @@ const OBJETOS_GUIA = [
   { clave: "espejo", nombre: "Espejo de Hécate", texto: "Se prepara en el Panteón: la acusación que te hagan no tiene efecto." },
   { clave: "balanza", nombre: "Balanza de Temis", texto: "Se prepara en el Panteón: tu próxima acusación directa no costará dracmas." },
 ];
+
+/* Lista de «Qué hace cada objeto», igual en el Arcón y en la pestaña Reglas. */
+function guiaObjetosHTML(objetosMios) {
+  return `<div class="ol-inv-seccion" style="margin-top:12px">
+              <div class="ol-inv-seccion-cab" style="position:relative;margin-bottom:4px;margin-top:20px">
+                <span class="ol-inv-label">Qué hace cada objeto</span>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:8px">${OBJETOS_GUIA.map((o) => {
+                const tiene = objetosMios.has(o.clave);
+                return `<div style="display:flex;align-items:center;gap:10px;padding:8px;border:1px solid rgba(230,193,105,${tiene ? ".35" : ".14"});border-radius:10px;background:rgba(230,193,105,${tiene ? ".07" : ".02"});${tiene ? "" : "opacity:.68;"}">
+                  <span style="flex:0 0 auto;width:54px;height:54px;border-radius:9px;overflow:hidden;background:#000;border:1px solid rgba(230,193,105,.25);display:grid;place-items:center"><img src="/app/juegos/olimpo/img/objetos/${o.clave}.webp" alt="" width="54" height="54" loading="lazy" style="display:block;width:100%;height:100%;object-fit:contain" onerror="this.style.display='none'" /></span>
+                  <span style="min-width:0;flex:1;text-align:left">
+                    <span style="display:block;font:700 11px/1.2 -apple-system,system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:#e6c169">${esc(o.nombre)}${tiene ? ` <span style="margin-left:5px;padding:2px 6px;border-radius:8px;background:rgba(0,0,0,.55);font:600 8.5px/1 -apple-system,system-ui,sans-serif;letter-spacing:.06em;color:rgba(242,234,221,.85);vertical-align:middle">TIENES</span>` : ""}</span>
+                    <span style="display:block;margin-top:3px;font:400 11px/1.35 -apple-system,system-ui,sans-serif;color:rgba(242,234,221,.8)">${esc(o.texto)}</span>
+                  </span>
+                </div>`;
+              }).join("")}</div>
+            </div>`;
+}
 
 /* Qué se llevó el monstruo, en palabras (R110). */
 function describirRobo(robado) {
@@ -3812,21 +3833,7 @@ ${pasosAcciones
             if (privada?.mascaraArmada) objetosMios.add("mascara");
             if (privada?.espejoArmado) objetosMios.add("espejo");
             if (privada?.acusacionDirectaGratis) objetosMios.add("balanza");
-            return `<div class="ol-inv-seccion" style="margin-top:12px">
-              <div class="ol-inv-seccion-cab" style="position:relative;margin-bottom:4px;margin-top:20px">
-                <span class="ol-inv-label">Qué hace cada objeto</span>
-              </div>
-              <div style="display:flex;flex-direction:column;gap:8px">${OBJETOS_GUIA.map((o) => {
-                const tiene = objetosMios.has(o.clave);
-                return `<div style="display:flex;align-items:center;gap:10px;padding:8px;border:1px solid rgba(230,193,105,${tiene ? ".35" : ".14"});border-radius:10px;background:rgba(230,193,105,${tiene ? ".07" : ".02"});${tiene ? "" : "opacity:.68;"}">
-                  <span style="flex:0 0 auto;width:54px;height:54px;border-radius:9px;overflow:hidden;background:#000;border:1px solid rgba(230,193,105,.25);display:grid;place-items:center"><img src="/app/juegos/olimpo/img/objetos/${o.clave}.webp" alt="" width="54" height="54" loading="lazy" style="display:block;width:100%;height:100%;object-fit:contain" onerror="this.style.display='none'" /></span>
-                  <span style="min-width:0;flex:1;text-align:left">
-                    <span style="display:block;font:700 11px/1.2 -apple-system,system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:#e6c169">${esc(o.nombre)}${tiene ? ` <span style="margin-left:5px;padding:2px 6px;border-radius:8px;background:rgba(0,0,0,.55);font:600 8.5px/1 -apple-system,system-ui,sans-serif;letter-spacing:.06em;color:rgba(242,234,221,.85);vertical-align:middle">TIENES</span>` : ""}</span>
-                    <span style="display:block;margin-top:3px;font:400 11px/1.35 -apple-system,system-ui,sans-serif;color:rgba(242,234,221,.8)">${esc(o.texto)}</span>
-                  </span>
-                </div>`;
-              }).join("")}</div>
-            </div>`;
+            return guiaObjetosHTML(objetosMios);
           })()}
 
           <div class="ol-fragua-modal" hidden data-fragua-modal>
@@ -4029,6 +4036,12 @@ ${pasosAcciones
         </div>
       </section>
 
+      <section class="ol-hoja" data-hoja="reglas" hidden>
+        <button class="ol-bolsa-cerrar" type="button" data-hoja-btn="reglas">✕</button>
+        <h3 class="ol-h3 ol-centrado ol-h3-pistas">Reglas</h3>
+        ${guiaObjetosHTML(new Set([...(bolsa?.objetos ?? []), ...(estante?.objetos ?? [])].map((o) => o?.clave ?? o)))}
+      </section>
+
       <section class="ol-hoja" data-hoja="ciclo" hidden>
         <h3 class="ol-h3">Ciclo de partida</h3>
         <ul class="ol-mapa">
@@ -4045,6 +4058,7 @@ ${pasosAcciones
       </section>
       </div>
 
+      ${enFarol ? "" : `<button class="ol-bolsa-fija" type="button" data-bolsa-abrir aria-label="Abrir la bolsa" title="Bolsa"><img src="/app/juegos/olimpo/img/ui/bolsa.webp" alt="Bolsa" width="256" height="256" /></button>`}
       <nav class="ol-menu" aria-label="Tu mesa">
         <button class="ol-menu-btn" type="button" data-vista-btn="olimpo" ${enSala || enFarol ? "disabled" : ""}>Olimpo</button>
         <button class="ol-menu-btn" type="button" data-vista-btn="sala" ${enSala || enFarol ? "disabled" : ""}>Panteón</button>
@@ -4057,7 +4071,7 @@ ${pasosAcciones
         </button>
                  <button class="ol-menu-btn" type="button" data-vista-btn="cabana" ${enSala || enFarol ? "disabled" : ""}>Cabaña${abribles.length ? `<span class="ol-cabana-tab-cuenta">${abribles.length}</span>` : ""}</button>
                    ${PRUEBAS_VISIBLE ? `<button class="ol-menu-btn" type="button" data-vista-btn="pruebas" ${enSala || enFarol ? "disabled" : ""}>Pruebas</button>` : ""}
-        <button class="ol-menu-btn" type="button" data-hoja-btn="dioses" ${enFarol ? "disabled" : ""}>Bolsa</button>
+        <button class="ol-menu-btn" type="button" data-hoja-btn="reglas" ${enFarol ? "disabled" : ""}>Reglas</button>
       </nav>
     </div>`;
 
@@ -5268,6 +5282,13 @@ ${pasosAcciones
     b.addEventListener("click", () => {
       const hoja = contenedor.querySelector(`[data-hoja="${b.dataset.hojaBtn}"]`);
       cerrarHojas(hoja && hoja.hidden ? b.dataset.hojaBtn : null);
+    });
+  }
+  /* El círculo fijo de arriba a la derecha abre la bolsa (el modal de siempre). */
+  for (const b of contenedor.querySelectorAll("[data-bolsa-abrir]")) {
+    b.addEventListener("click", () => {
+      const hoja = contenedor.querySelector('[data-hoja="dioses"]');
+      cerrarHojas(hoja && hoja.hidden ? "dioses" : null);
     });
   }
 
