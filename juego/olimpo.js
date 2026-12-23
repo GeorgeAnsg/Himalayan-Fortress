@@ -219,6 +219,10 @@ function ordenDelDia(estado) {
    doce, se pone en false y vuelven las reglas de turno y de noche. */
 let MODO_TALLER = false;
 
+/* Reloj del motor para la recta final (se puede fijar en las pruebas). */
+let AHORA = () => Date.now();
+const MS_FALLO_RECTA = 120000;
+
 /* A quién le toca elegir sala. La plataforma ve `turno() → null` para que
    cualquiera pueda abrir un cofre fuera de turno (R84); este es el turno
    interno del día, el que se publica en `publica.turno`. */
@@ -286,7 +290,7 @@ function quitarObjeto(jugador, clave) {
    `salidaOlimpo`, antes de mirar los altares. */
 const CAMBIO_INSIGNIA = false;
 /* Lo que cuesta el cambio opcional de insignia (no el de la fogata roja). */
-const COSTE_CAMBIO_INSIGNIA = 4;
+const COSTE_CAMBIO_INSIGNIA = 5;
 
 function puedeCambiarFarol(estado, jugadorId) {
   const yo = estado.jugadores[jugadorId];
@@ -297,7 +301,7 @@ function puedeCambiarFarol(estado, jugadorId) {
   if (estado.cambios[jugadorId] === estado.dia) {
     return { puede: false, motivo: "ya has cambiado de insignia hoy" };
   }
-  /* Con 4 dracmas (o más) se permite cambiar de insignia de forma opcional. */
+  /* Con 5 dracmas (o más) se permite cambiar de insignia de forma opcional. */
   if ((yo?.dracmas ?? 0) >= COSTE_CAMBIO_INSIGNIA) return { puede: true, motivo: null };
   if (!CAMBIO_INSIGNIA) return { puede: false, motivo: "la insignia no se cambia" };
   return { puede: true, motivo: null };
@@ -925,7 +929,9 @@ function amanecer(estado, eventos) {
     const yo = estado.jugadores[id];
     if (yo.cambioInsigniaPendiente) {
       estado.farol[id] = yo.cambioInsigniaPendiente;
-      estado.cambios[id] = estado.dia + 1;
+      /* El cambio se eligió ayer (día anterior al amanecer): hoy ya se puede
+         volver a cambiar de forma opcional. */
+      estado.cambios[id] = estado.dia;
       yo.cambioInsigniaPendiente = null;
       apuntarPanteon(estado, estado.farol[id], "insignia", `${nombreDe(estado, id)} ha cambiado su insignia a ${estado.farol[id]}.`, { jugadorId: id });
       avisar(estado, id, `Tu insignia ha cambiado a ${estado.farol[id]}.`);
@@ -1044,35 +1050,37 @@ function auguriosTiene(yo) {
    bolsa o en el estante, y sin tener ya su augurio (R14, R84). */
 /* Dónde está ahora mismo una pieza (cofre o llave) del cuadro: en una sala
    (contenido, huecos o montones) o en manos de un jugador. */
-function ubicacionPieza(estado, numero) {
+function ubicacionPieza(estado, numero, clase = null) {
   const n = Number(numero);
+  const campo = clase === "llave" ? "llaves" : clase === "cofre" ? "cofres" : null;
   for (const id of estado.orden ?? []) {
     const yo = estado.jugadores?.[id];
     if (!yo) continue;
-    const enInventario = [
-      ...(yo.bolsa?.cofres ?? []),
-      ...(yo.estante?.cofres ?? []),
-      ...(yo.usados?.cofres ?? []),
-      ...(yo.bolsa?.llaves ?? []),
-      ...(yo.estante?.llaves ?? []),
-      ...(yo.usados?.llaves ?? []),
-    ];
+    const enInventario = campo
+      ? [...(yo.bolsa?.[campo] ?? []), ...(yo.estante?.[campo] ?? []), ...(yo.usados?.[campo] ?? [])]
+      : [...(yo.bolsa?.cofres ?? []), ...(yo.estante?.cofres ?? []), ...(yo.usados?.cofres ?? []),
+         ...(yo.bolsa?.llaves ?? []), ...(yo.estante?.llaves ?? []), ...(yo.usados?.llaves ?? [])];
     if (enInventario.includes(n)) {
       return { tipo: "jugador", id, nombre: nombreDe(estado, id) };
     }
   }
   for (const sala of estado.salas ?? []) {
     const contenido = sala.contenido ?? {};
-    if ((contenido.cofres ?? []).includes(n) || (contenido.llaves ?? []).includes(n)) {
+    const enSala = campo
+      ? (contenido[campo] ?? [])
+      : [...(contenido.cofres ?? []), ...(contenido.llaves ?? [])];
+    if (enSala.includes(n)) {
       return { tipo: "sala", id: sala.id, nombre: sala.nombre };
     }
     for (const h of sala.huecos ?? []) {
-      if ((h.cofres ?? []).includes(n) || (h.llaves ?? []).includes(n)) {
+      const enHueco = campo ? (h[campo] ?? []) : [...(h.cofres ?? []), ...(h.llaves ?? [])];
+      if (enHueco.includes(n)) {
         return { tipo: "sala", id: sala.id, nombre: sala.nombre };
       }
     }
     for (const m of sala.montones ?? []) {
-      if ((m.cofres ?? []).includes(n) || (m.llaves ?? []).includes(n)) {
+      const enMonton = campo ? (m[campo] ?? []) : [...(m.cofres ?? []), ...(m.llaves ?? [])];
+      if (enMonton.includes(n)) {
         return { tipo: "sala", id: sala.id, nombre: sala.nombre };
       }
     }
@@ -1161,23 +1169,113 @@ function todosAugurios(estado, jugadorId) {
 /* R57–R61: salir del Olimpo. Se presentan los cinco altares con sus cinco
    categorías; si la tabla cuadra entera, sales y ganas. Si no, quedas dos días
    sin poder volver a probar (R59). */
+/* R124: la recta final. Se activa sola cuando alguien completa todos los
+   augurios: la partida se para y todos reciben los que les faltan. Cada uno
+   empieza su cuenta atrás cuando quiere; el tiempo va desde que pulsa
+   «Empezar» hasta que acierta los altares. Cada fallo suma 2 minutos. */
+function esBot(estado, id) {
+  return (estado.bots ?? []).includes(id) || /^bot-/.test(id);
+}
+
+function tiempoTexto(ms) {
+  const total = Math.max(0, Math.round(ms / 1000));
+  const min = Math.floor(total / 60);
+  const seg = total % 60;
+  return min ? `${min} min ${seg} s` : `${seg} s`;
+}
+
+function activarRectaFinal(estado) {
+  if (!estado || estado.final || estado.rectaFinal) return false;
+  if (!estado.orden?.length) return false;
+  if (!estado.orden.some((id) => todosAugurios(estado, id))) return false;
+  const ahora = AHORA();
+  const autor = estado.orden.find((id) => todosAugurios(estado, id)) ?? null;
+  const rf = { inicio: ahora, autor, augurios: {}, jugadores: {}, notificar: estado.orden.filter((id) => !esBot(estado, id)) };
+  for (const id of estado.orden) {
+    const yo = estado.jugadores[id];
+    rf.augurios[id] = Array.isArray(yo.cuaderno) ? yo.cuaderno.length : 0;
+    rf.jugadores[id] = { empezado: null, terminado: null, fallos: 0, tiempoMs: null, esperaMs: null };
+  }
+  for (const id of estado.orden) {
+    const yo = estado.jugadores[id];
+    yo.cuaderno ??= [];
+    const tiene = new Set(yo.cuaderno.map((p) => p?.numero));
+    for (const p of estado.cuadro?.pistas ?? []) {
+      if (tiene.has(p.numero)) continue;
+      yo.cuaderno.push({ numero: p.numero, texto: p.texto, origen: "recta_final" });
+      tiene.add(p.numero);
+    }
+  }
+  estado.rectaFinal = rf;
+  estado.fase = "recta";
+  estado.hechos = estado.orden.slice();
+  for (const id of estado.orden) {
+    if (esBot(estado, id)) continue;
+    avisar(estado, id, id === autor
+      ? "Has conseguido todos los augurios. La partida se detiene aquí: abre los altares y empieza tu cuenta atrás cuando quieras."
+      : "Alguien ha conseguido todos los augurios. La partida se detiene aquí: abre los altares y empieza tu cuenta atrás cuando quieras.");
+  }
+  return true;
+}
+
+/* Desglose de la recta final: velocidad (hasta 60) y augurios al parar
+   (hasta 40, en proporción). El más rápido se lleva los 60 enteros y el
+   resto, en proporción a su tiempo. */
+function calcularRecta(estado) {
+  const rf = estado.rectaFinal;
+  if (!rf) return [];
+  const totalPistas = estado.cuadro?.pistas?.length ?? 0;
+  const tiempos = estado.orden.map((id) => rf.jugadores[id]?.tiempoMs).filter((t) => Number.isFinite(t));
+  const minimo = tiempos.length ? Math.min(...tiempos) : 0;
+  const red = (n) => Math.round(n * 10) / 10;
+  const filas = estado.orden.map((id) => {
+    const r = rf.jugadores[id] ?? {};
+    const tiempoMs = Number.isFinite(r.tiempoMs) ? r.tiempoMs : null;
+    const velocidad = tiempoMs && minimo ? Math.min(60, (60 * minimo) / tiempoMs) : 0;
+    const augurios = totalPistas ? (40 * (rf.augurios?.[id] ?? 0)) / totalPistas : 0;
+    return {
+      jugadorId: id,
+      nombre: nombreDe(estado, id),
+      terminado: !!r.terminado,
+      tiempoMs,
+      fallos: r.fallos ?? 0,
+      velocidad: red(velocidad),
+      augurios: red(augurios),
+      total: red(velocidad + augurios),
+    };
+  });
+  return [...filas]
+    .sort((a, b) => {
+      if (a.terminado !== b.terminado) return a.terminado ? -1 : 1;
+      return (
+        b.total - a.total ||
+        (a.tiempoMs ?? Infinity) - (b.tiempoMs ?? Infinity) ||
+        a.nombre.localeCompare(b.nombre, "es")
+      );
+    })
+    .map((f, i) => ({ ...f, puesto: i + 1 }));
+}
+
+function finalizarRecta(estado) {
+  if (estado.final || !estado.rectaFinal) return;
+  const filas = calcularRecta(estado);
+  estado.final = {
+    puestos: filas.map((f, i) => ({ jugadorId: f.jugadorId, puntos: f.total, puesto: i + 1 })),
+    recta: filas,
+    ganador: filas[0]?.jugadorId ?? null,
+  };
+}
+
 function salidaOlimpo(estado, jugadorId) {
   const yo = estado.jugadores?.[jugadorId];
   if (!yo) return { puede: false, motivo: "no estás en la mesa" };
   if (estado.final) return { puede: false, motivo: "la partida ha terminado" };
-  if (estado.fase !== "dia") return { puede: false, motivo: "solo se sale de día" };
-  if (turnoDia(estado) !== jugadorId) return { puede: false, motivo: "solo en tu turno" };
-  if (!todosAugurios(estado, jugadorId)) {
-    return { puede: false, motivo: "Aún te faltan augurios por conseguir." };
-  }
-  const fallo = Number(yo.salidaFallidaDia) || 0;
-  if (fallo && estado.dia < fallo + 2) {
-    return {
-      puede: false,
-      motivo: `Tus altares no cuadraron: podrás probar otra vez el día ${fallo + 2}.`,
-      dia: fallo + 2,
-    };
-  }
+  const rf = estado.rectaFinal;
+  if (!rf) return { puede: false, motivo: "Aún te faltan augurios por conseguir." };
+  const r = rf.jugadores?.[jugadorId];
+  if (!r) return { puede: false, motivo: "no estás en la mesa" };
+  if (r.terminado) return { puede: false, motivo: "Ya has salido del Olimpo." };
+  if (!r.empezado) return { puede: false, motivo: "Empieza tu cuenta atrás para resolver los altares." };
   return { puede: true, motivo: null };
 }
 
@@ -1281,6 +1379,15 @@ function normalizar(estado) {
   if (!estado.apodosFijos) estado.apodosFijos = {};
   if (!Array.isArray(estado.cronica)) estado.cronica = [];
   if (!Array.isArray(estado.acusaciones)) estado.acusaciones = [];
+  if (estado.rectaFinal === undefined) estado.rectaFinal = null;
+  if (estado.rectaFinal) {
+    const rf = estado.rectaFinal;
+    rf.augurios ??= {};
+    rf.jugadores ??= {};
+    for (const id of estado.orden ?? []) {
+      rf.jugadores[id] ??= { empezado: null, terminado: null, fallos: 0, tiempoMs: null, esperaMs: null };
+    }
+  }
   /* Historial de salas visitadas en toda la partida. En mesas viejas se
      reconstruye con lo que quede en la crónica. */
   for (const id of estado.orden ?? []) {
@@ -1341,6 +1448,14 @@ function normalizar(estado) {
     for (const id of estado.orden ?? []) {
       const p = estado.jugadores?.[id];
       if (p && p.cambioInsigniaPendiente !== estado.linaje?.[id]) p.cambioInsigniaPendiente = null;
+    }
+  }
+  /* Partidas viejas: el cambio obligatorio aplicado al amanecer marcaba el día
+     nuevo como si ya se hubiera cambiado hoy. Si la insignia no se encendió
+     hoy (farolDesde es de otro día), se corrige para permitir el cambio opcional. */
+  for (const id of estado.orden ?? []) {
+    if (estado.cambios?.[id] === estado.dia && estado.farolDesde?.[id] !== estado.dia) {
+      estado.cambios[id] = estado.dia - 1;
     }
   }
   /* Quien ya encendió su insignia conserva el nombre en las mesas viejas. */
@@ -1418,6 +1533,17 @@ function accionesEscondite(estado, jugadorId) {
 function pendienteDeBot(estado) {
   const bots = estado.bots ?? [];
   if (!bots.length || estado.final) return null;
+  /* R124: en la recta final cada bot empieza su cuenta atrás y sale cuando
+     se cumple su tiempo de resolución. */
+  if (estado.rectaFinal) {
+    const rf = estado.rectaFinal;
+    return bots.find((id) => {
+      const r = rf.jugadores[id];
+      if (!r || r.terminado) return false;
+      if (!r.empezado) return true;
+      return Number.isFinite(r.esperaMs) && AHORA() - r.empezado >= r.esperaMs;
+    }) ?? null;
+  }
   /* El reparto de insignias es libre (R78): cada bot elige cuando le toca en
      su orden, sin esperar a que elijan las personas. */
   if (estado.fase === "farol") {
@@ -1450,7 +1576,7 @@ function moverBots(estado) {
       /* El retrato tiene que cambiar con cada jugada del bot o el bucle se
          corta antes de tiempo: lleva todo lo que mueve una acción suya. */
       const retrato = (e) =>
-        `${e.fase}:${e.hechos.length}:${e.jugadores[id]?.entradas}:${e.jugadores[id]?.saqueo ? 1 : 0}:${e.jugadores[id]?.reto ? 1 : 0}:${e.jugadores[id]?.balanza ? 1 : 0}:${e.jugadores[id]?.eco ? 1 : 0}:${e.jugadores[id]?.peso ? 1 : 0}:${e.jugadores[id]?.escondite}:${e.jugadores[id]?.abiertos?.length}:${e.jugadores[id]?.ultimoBotin ? 1 : 0}:${e.farol[id]}`;
+        `${e.fase}:${e.rectaFinal?.jugadores[id]?.empezado ? 1 : 0}:${e.rectaFinal?.jugadores[id]?.terminado ? 1 : 0}:${e.hechos.length}:${e.jugadores[id]?.entradas}:${e.jugadores[id]?.saqueo ? 1 : 0}:${e.jugadores[id]?.reto ? 1 : 0}:${e.jugadores[id]?.balanza ? 1 : 0}:${e.jugadores[id]?.eco ? 1 : 0}:${e.jugadores[id]?.peso ? 1 : 0}:${e.jugadores[id]?.escondite}:${e.jugadores[id]?.abiertos?.length}:${e.jugadores[id]?.ultimoBotin ? 1 : 0}:${e.farol[id]}`;
       const antes = retrato(estado);
       const salida = olimpo.aplicarUno(estado, id, accion);
       estado = salida.estado ?? estado;
@@ -1459,6 +1585,7 @@ function moverBots(estado) {
          bucle de acciones que no cambian el estado. */
       if (retrato(estado) === antes) break;
     }
+    activarRectaFinal(estado);
   } finally {
     jugandoBots = false;
   }
@@ -1885,6 +2012,7 @@ const olimpo = {
       noche: null,
       jugadores: Object.fromEntries(orden.map((id) => [id, jugadorNuevo()])),
       final: null,
+      rectaFinal: null,
     };
 
     /* Cada humano entra con su nombre griego ya puesto. */
@@ -1931,11 +2059,26 @@ const olimpo = {
     return MODO_TALLER;
   },
 
+  /* Reloj inyectable para las pruebas de la recta final. */
+  reloj(fn) {
+    AHORA = typeof fn === "function" ? fn : () => Date.now();
+  },
+
   legales(estado, jugadorId) {
     normalizar(estado);
     if (estado.final) return [];
     const yo = estado.jugadores[jugadorId];
     if (!yo) return [];
+
+    /* R124: en la recta final lo único que se puede hacer es empezar tu
+       cuenta atrás y, ya empezada, presentar los altares. */
+    activarRectaFinal(estado);
+    if (estado.rectaFinal) {
+      const r = estado.rectaFinal.jugadores[jugadorId];
+      if (!r || r.terminado) return [];
+      if (!r.empezado) return [{ tipo: "empezar_recta", libre: true, texto: "Empezar la cuenta atrás" }];
+      return [{ tipo: "salir_olimpo", libre: true, texto: "Salir del Olimpo" }];
+    }
 
     /* La pantalla del botín es modal: mientras esté abierta, lo único que se
        puede hacer es cerrarla (también de noche, aunque la partida siga). */
@@ -2009,6 +2152,15 @@ const olimpo = {
         acciones.push({ tipo: "acusar_directo", libre: true, texto: "Acusar de traición (directa, 4 dracmas)" });
       }
     }
+    /* Retar: un farsante puede retar a cualquiera de su sala una vez al día.
+       Si el otro también es farsante, acierta siempre. Si es un hermano,
+       pierde siempre. El que gana le quita un cofre o una llave al que
+       pierde. */
+    if (esFarsante(estado, jugadorId) && yo.retoDia !== estado.dia) {
+      for (const otro of enSuSala(estado, jugadorId)) {
+        acciones.push({ tipo: "retar", libre: true, victima: otro, texto: `Retar a ${nombreDe(estado, otro)}` });
+      }
+    }
     /* Votar acusaciones pendientes en las que participa. */
     for (const ac of estado.acusaciones ?? []) {
       if (ac.resuelta) continue;
@@ -2027,15 +2179,10 @@ const olimpo = {
       acciones.push({ tipo: "recoger_regalo_azul", libre: true, texto: "Recoger el regalo de la fogata azul" });
     }
 
-    /* Preguntar a los hermanos por un cofre o llave que aún no tengas. */
+    /* Preguntar a los hermanos por un cofre o llave: cuesta 1 dracma. */
     const hermanosPreg = hermanosDe(estado.linaje ?? {}, jugadorId);
     if (hermanosPreg.length) {
-      const conocidosPreg = auguriosTiene(yo);
-      const totalPreg = estado.cuadro?.pistas?.length ?? 0;
-      for (let n = 1; n <= totalPreg; n++) {
-        if (conocidosPreg.has(n)) continue;
-        acciones.push({ tipo: "preguntar_ubicacion", numero: n, libre: true, texto: `Preguntar por el cofre/llave ${n}` });
-      }
+      acciones.push({ tipo: "preguntar_ubicacion", libre: true, texto: "Preguntar a tus hermanos · 1 dracma" });
     }
 
     /* Sospechas: se guardan en cualquier momento y no gastan turno. */
@@ -2169,7 +2316,9 @@ const olimpo = {
 
   /* La jugada de una persona. Los bots los empuja jugarBots en la plataforma. */
   aplicar(estado, jugadorId, accion) {
-    return olimpo.aplicarUno(estado, jugadorId, accion);
+    const salida = olimpo.aplicarUno(estado, jugadorId, accion);
+    activarRectaFinal(estado);
+    return salida;
   },
 
   aplicarUno(estado, jugadorId, accion) {
@@ -2181,6 +2330,39 @@ const olimpo = {
     const nombre = nombreDe(estado, jugadorId);
 
     console.log("[OLIMPO] aplicar", jugadorId, accion?.tipo, JSON.stringify(accion));
+
+    /* R124: la recta final. La partida está parada; solo hay empezar y salir. */
+    activarRectaFinal(estado);
+    if (estado.rectaFinal) {
+      const rf = estado.rectaFinal;
+      const r = rf.jugadores?.[jugadorId];
+      if (!r || r.terminado) return { estado, eventos };
+      if (accion?.tipo === "empezar_recta") {
+        if (!r.empezado) {
+          r.empezado = AHORA();
+          if (esBot(estado, jugadorId)) r.esperaMs = 30000 + Math.floor(Math.random() * 60000);
+          else avisar(estado, jugadorId, "Tu cuenta atrás ha empezado. Resuelve los altares y pulsa «Salir del Olimpo» cuando los tengas.");
+          eventos.push({ tipo: "recta_empezada", texto: `${nombre} empieza su cuenta atrás para resolver los altares.`, a: jugadorId });
+        }
+        return { estado, eventos };
+      }
+      if (accion?.tipo === "salir_olimpo") {
+        if (!r.empezado || r.terminado) return { estado, eventos };
+        if (!altaresCuadran(estado, accion.altares)) {
+          r.fallos += 1;
+          avisar(estado, jugadorId, `El Olimpo no te abre la puerta: tus altares no cuadran. Sumas 2 minutos a tu tiempo (llevas ${r.fallos} ${r.fallos === 1 ? "fallo" : "fallos"}).`);
+          return { estado, eventos };
+        }
+        const ahora = AHORA();
+        r.terminado = ahora;
+        r.tiempoMs = Math.max(0, ahora - r.empezado) + r.fallos * MS_FALLO_RECTA;
+        avisar(estado, jugadorId, `Has salido del Olimpo. Tu tiempo es de ${tiempoTexto(r.tiempoMs)}. Ya puedes ver los resultados.`);
+        eventos.push({ tipo: "salida", texto: `${nombre} ha resuelto los altares y ha salido del Olimpo.`, a: jugadorId });
+        if (estado.orden.every((id) => rf.jugadores[id]?.terminado)) finalizarRecta(estado);
+        return { estado, eventos };
+      }
+      return { estado, eventos };
+    }
 
     /* Cerrar la pantalla del botín vale en cualquier fase y no toca el juego. */
     if (accion?.tipo === "continuar") {
@@ -2475,24 +2657,41 @@ const olimpo = {
       return { estado, eventos };
     }
     if (accion?.tipo === "preguntar_ubicacion") {
-      const numero = Number(accion.numero);
+      const clase = accion?.clase === "llave" ? "llave" : accion?.clase === "cofre" ? "cofre" : null;
+      const numero = Number(accion?.numero);
+      if (!clase || !Number.isInteger(numero) || numero < 1) {
+        return { estado, eventos };
+      }
+      const yo = estado.jugadores?.[jugadorId];
+      if (!yo || (yo.dracmas ?? 0) < 1) {
+        avisar(estado, jugadorId, "Necesitas 1 dracma para preguntar.");
+        return { estado, eventos };
+      }
+      yo.dracmas -= 1;
       const hermanos = hermanosDe(estado.linaje ?? {}, jugadorId);
-      const ubic = ubicacionPieza(estado, numero);
-      const respuestas = [];
+      /* Notificación a todos los hermanos. */
       for (const hid of hermanos) {
-        if (!hermanoSabe(estado, hid, ubic)) continue;
+        avisar(estado, hid, `${nombreDe(estado, jugadorId)} pregunta dónde está el ${clase} ${numero}.`);
+      }
+      const ubic = ubicacionPieza(estado, numero, clase);
+      /* El primero que sepa la respuesta responde y gana 1 dracma. */
+      let respondio = null;
+      for (const hid of hermanos) {
+        if (hermanoSabe(estado, hid, ubic)) { respondio = hid; break; }
+      }
+      if (respondio) {
+        const yoResp = estado.jugadores?.[respondio];
+        if (yoResp) yoResp.dracmas = (yoResp.dracmas ?? 0) + 1;
         const donde =
           ubic?.tipo === "jugador"
-            ? ubic.id === hid
+            ? ubic.id === respondio
               ? "lo tiene él"
               : `lo tiene ${ubic.nombre}`
             : ubic?.nombre ?? "no se sabe dónde está";
-        respuestas.push(`${nombreDe(estado, hid)}: ${donde}`);
-      }
-      if (!respuestas.length) {
-        avisar(estado, jugadorId, `Ningún hermano sabe dónde está el cofre/llave ${numero}.`);
+        avisar(estado, jugadorId, `${nombreDe(estado, respondio)} responde: ${donde}. (+1 dracma para ${nombreDe(estado, respondio)})`);
+        avisar(estado, respondio, `Respondiste primero a la pregunta del ${clase} ${numero}: +1 dracma.`);
       } else {
-        avisar(estado, jugadorId, `Cofre/llave ${numero}: ${respuestas.join("; ")}.`);
+        avisar(estado, jugadorId, `Ningún hermano sabe dónde está el ${clase} ${numero}.`);
       }
       return { estado, eventos };
     }
@@ -2567,6 +2766,44 @@ const olimpo = {
          después también cuenten. En el taller se resuelve al instante. */
       if (MODO_TALLER && directa) resolverAcusacion(estado, ac, eventos);
       else if (!directa && companeros.length === 0) resolverAcusacion(estado, ac, eventos);
+      return { estado, eventos };
+    }
+    if (accion?.tipo === "retar") {
+      const victimaId = accion.victima;
+      const otro = estado.jugadores?.[victimaId];
+      if (!otro || !esFarsante(estado, jugadorId)) return { estado, eventos };
+      if (!enSuSala(estado, jugadorId).includes(victimaId)) return { estado, eventos };
+      if (yo.retoDia === estado.dia) return { estado, eventos };
+      yo.retoDia = estado.dia;
+      const otroEsFarsante = esFarsante(estado, victimaId);
+      const ganaYo = otroEsFarsante;
+      const ganador = estado.jugadores[ganaYo ? jugadorId : victimaId];
+      const perdedor = estado.jugadores[ganaYo ? victimaId : jugadorId];
+      const quitarPieza = (p) => {
+        p.bolsa = p.bolsa ?? { cofres: [], llaves: [], objetos: [] };
+        p.bolsa.cofres ??= [];
+        p.bolsa.llaves ??= [];
+        if (p.bolsa.cofres.length) return { clase: "cofre", numero: p.bolsa.cofres.shift() };
+        if (p.bolsa.llaves.length) return { clase: "llave", numero: p.bolsa.llaves.shift() };
+        return null;
+      };
+      const pieza = quitarPieza(perdedor);
+      if (pieza) {
+        ganador.bolsa = ganador.bolsa ?? { cofres: [], llaves: [], objetos: [] };
+        if (pieza.clase === "cofre") (ganador.bolsa.cofres ??= []).push(pieza.numero);
+        else (ganador.bolsa.llaves ??= []).push(pieza.numero);
+      }
+      const art = pieza ? `${pieza.clase === "cofre" ? "el" : "la"} ${pieza.clase} ${pieza.numero}` : null;
+      const cojo = art ? `Le quitas ${art}.` : "No llevaba cofre ni llave.";
+      const meQuitan = art ? `Te quita ${art}.` : "No llevabas cofre ni llave.";
+      /* Los avisos no dicen quién reta a quién. */
+      if (otroEsFarsante) {
+        avisar(estado, jugadorId, `Has retado y has ganado. ${cojo}`);
+        avisar(estado, victimaId, `Te han retado y has perdido. ${meQuitan}`);
+      } else {
+        avisar(estado, jugadorId, `Has retado y has perdido. ${meQuitan}`);
+        avisar(estado, victimaId, `Te han retado y has ganado. ${cojo}`);
+      }
       return { estado, eventos };
     }
     if (accion?.tipo === "votar_acusacion") {
@@ -2785,36 +3022,27 @@ const olimpo = {
       if (!puedeCambiarFarol(estado, jugadorId).puede) return { estado, eventos };
       if (estado.farol[jugadorId] === accion.dios) return { estado, eventos };
       const obligado = (estado.fogataRojaObligados ?? []).includes(jugadorId);
+      if (!obligado && (yo.dracmas ?? 0) < COSTE_CAMBIO_INSIGNIA) return { estado, eventos };
 
+      /* El cambio elegido (obligado o pagado) es secreto hasta el amanecer: no
+         va a la crónica del panteón ni a los eventos públicos. Solo lo sabe
+         quien lo elige. Se ve a medias mientras se espera. */
+      yo.cambioInsigniaPendiente = accion.dios;
       if (obligado) {
-        /* El cambio elegido es secreto hasta el amanecer: no va a la crónica
-           del panteón ni a los eventos públicos. Solo lo sabe quien lo elige. */
-        yo.cambioInsigniaPendiente = accion.dios;
         avisar(estado, jugadorId, `Mañana llevarás la insignia de ${accion.dios}.`);
         eventos.push({
           tipo: "farol",
           texto: `${nombre} cumple con la fogata roja.`,
           a: jugadorId,
         });
-        return { estado, eventos };
-      }
-      estado.farol[jugadorId] = accion.dios;
-      estado.cambios[jugadorId] = estado.dia;
-      estado.farolDesde[jugadorId] = estado.dia;
-      yo.dracmas = (yo.dracmas ?? 0) - COSTE_CAMBIO_INSIGNIA;
-      apuntarPanteon(estado, accion.dios, "insignia", `${nombre} ha cambiado su insignia a ${accion.dios}.`, { jugadorId });
-      avisar(estado, jugadorId, `Tu insignia ha cambiado a ${accion.dios}. Te cuesta ${COSTE_CAMBIO_INSIGNIA} dracmas.`);
-      eventos.push({
-        tipo: "farol",
-        texto: `${nombre} cambia su insignia por la de ${accion.dios}.`,
-        a: jugadorId,
-      });
-      /* R116: si con el cambio te quedas de farol y ya habías abierto una sala,
-         tu día de salas acaba aquí: el tope baja a una. El turno sigue siendo
-         tuyo hasta que elijas caseta. */
-      if (yo.entradas >= salasDelDia(estado, jugadorId)) {
-        yo.entroHoy = true;
-        yo.sala = null;
+      } else {
+        yo.dracmas -= COSTE_CAMBIO_INSIGNIA;
+        avisar(estado, jugadorId, `Mañana llevarás la insignia de ${accion.dios}. Te cuesta ${COSTE_CAMBIO_INSIGNIA} dracmas.`);
+        eventos.push({
+          tipo: "farol",
+          texto: `${nombre} cambiará su insignia al amanecer.`,
+          a: jugadorId,
+        });
       }
       return { estado, eventos };
     }
@@ -3176,6 +3404,11 @@ const olimpo = {
     if (i < 0) return estado;
 
     estado.orden.splice(i, 1);
+    if (estado.rectaFinal) {
+      delete estado.rectaFinal.jugadores[jugadorId];
+      delete estado.rectaFinal.augurios[jugadorId];
+      if (estado.orden.length && estado.orden.every((id) => estado.rectaFinal.jugadores[id]?.terminado)) finalizarRecta(estado);
+    }
     delete estado.jugadores[jugadorId];
     delete estado.nombres[jugadorId];
     delete estado.linaje[jugadorId];
@@ -3221,6 +3454,7 @@ const olimpo = {
        completan las mesas viejas y se empuja a los bots, para que una partida
        cargada a medias no se quede esperando un turno que no existe. */
     normalizar(estado);
+    activarRectaFinal(estado);
     /* R122: del farsante sí se sabe dónde duerme —eligió su caseta a la vista—.
        De los demás, solo que ya han elegido, sin decir cuál (R41). */
     const casetaPublica = (id) => {
@@ -3277,6 +3511,24 @@ const olimpo = {
       cronicaPanteon: (estado.cronicaPanteon ?? []).slice(-500),
       /* Último resultado de acusación, para el aviso de inicio de turno. */
       ultimaAcusacion: estado.ultimaAcusacion ?? null,
+      rectaFinal: estado.rectaFinal
+        ? {
+            activa: true,
+            inicio: estado.rectaFinal.inicio,
+            lista: calcularRecta(estado).map((f) => ({
+              jugadorId: f.jugadorId,
+              nombre: f.nombre,
+              terminado: f.terminado,
+              tiempoMs: f.tiempoMs,
+              fallos: f.fallos,
+              velocidad: f.velocidad,
+              augurios: f.augurios,
+              total: f.total,
+              puesto: f.puesto,
+            })),
+            ganador: estado.final?.ganador ?? null,
+          }
+        : null,
       nombresGriegos: NOMBRES_GRIEGOS,
       /* Las casas con hijos en la mesa: las únicas insignias que se ofrecen. */
       casas: diosesEnMesa(estado),
@@ -3285,8 +3537,10 @@ const olimpo = {
   },
 
   vista(estado, jugadorId) {
+    activarRectaFinal(estado);
     const yo = estado.jugadores[jugadorId];
     if (!yo) return {};
+    const rfYo = estado.rectaFinal?.jugadores?.[jugadorId] ?? null;
 
     const linaje = estado.linaje?.[jugadorId] ?? null;
     const insignia = estado.farol?.[jugadorId] ?? null;
@@ -3371,7 +3625,8 @@ const olimpo = {
       usados: identidades(estado, yo.usados ?? { cofres: [], llaves: [] }),
       abrir: abribles(estado, jugadorId),
       abiertos: yo.abiertos ?? [],
-      pistas: yo.cuaderno,
+      /* R124: antes de empezar la cuenta atrás no se ven los augurios. */
+      pistas: estado.rectaFinal && !rfYo?.empezado ? [] : yo.cuaderno,
       todosAugurios: todosAugurios(estado, jugadorId),
       llavesSala: yo.llavesSala.map((id) => ({ id, nombre: nombreSala(estado, id) })),
       reto,
@@ -3397,6 +3652,7 @@ const olimpo = {
       fogatasRojaRevelado: estado.fogatasRojaRevelado ?? {},
       fogataRojaObligados: estado.fogataRojaObligados ?? [],
       regaloVerde: yo.regaloVerde ?? null,
+      ultimoRegaloRecogidoDia: yo.ultimoRegaloRecogidoDia ?? 0,
       regaloAzul: yo.regaloAzul ?? null,
       farolAjenoObligatorio: !!estado.farolAjenoObligatorio,
       bonusSospechas: !!yo.bonusSospechas,
@@ -3413,6 +3669,19 @@ const olimpo = {
       /* R57–R61: si puedes presentar tus altares y salir, o hasta qué día
          estás bloqueado por un intento fallido. */
       salidaOlimpo: salidaOlimpo(estado, jugadorId),
+      rectaFinal: estado.rectaFinal
+        ? {
+            activa: true,
+            inicio: estado.rectaFinal.inicio,
+            autor: estado.rectaFinal.autor === jugadorId,
+            empezado: !!rfYo?.empezado,
+            terminado: !!rfYo?.terminado,
+            empezadoEn: rfYo?.empezado ?? null,
+            tiempoMs: rfYo?.tiempoMs ?? null,
+            fallos: rfYo?.fallos ?? 0,
+            bloqueado: !rfYo?.empezado,
+          }
+        : null,
       cristalVisto: yo.cristalVisto ?? null,
       recompensasPendientes: (yo.recompensasPendientes ?? []).slice(-6),
       recompensasHoy: (yo.recompensasHoy ?? []).slice(-12),
@@ -3470,6 +3739,16 @@ const olimpo = {
     normalizar(estado);
     const acciones = olimpo.legales(estado, jugadorId);
     if (!acciones.length) return null;
+
+    /* R124: recta final. El bot empieza cuando le toca y sale cuando se
+       cumple el tiempo de resolución que le tocó. */
+    if (estado.rectaFinal) {
+      const r = estado.rectaFinal.jugadores[jugadorId];
+      if (!r || r.terminado) return null;
+      if (!r.empezado) return acciones.find((a) => a.tipo === "empezar_recta") ?? { tipo: "empezar_recta" };
+      if (!Number.isFinite(r.esperaMs) || AHORA() - r.empezado < r.esperaMs) return null;
+      return { tipo: "salir_olimpo", altares: estado.cuadro?.solucion ?? [] };
+    }
     const votoPendiente = acciones.find((a) => a.tipo === "votar_acusacion");
     if (votoPendiente) {
       votoPendiente.voto = Math.random() < 0.5 ? "si" : "no";

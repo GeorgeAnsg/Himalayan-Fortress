@@ -257,6 +257,21 @@ export class Mesas {
     sala.actualizado = Date.now();
     /* Antes de guardar, cada juego deja su estado en algo que JSON entienda. */
     this.juegoDe(sala)?.serializar?.(sala.datos.estado);
+    /* R124: el push de la recta final, una sola vez, a quien no está mirando. */
+    const pendientes = sala.datos?.estado?.rectaFinal?.notificar;
+    if (Array.isArray(pendientes) && pendientes.length) {
+      for (const id of pendientes) {
+        if (!this.vivoDe(sala, id).conectado) {
+          this.avisar(id, {
+            titulo: "Recta final en Olimpo",
+            cuerpo: `La partida ${sala.codigo} se ha detenido: ya tienes todos los augurios.`,
+            etiqueta: `recta-${sala.codigo}`,
+            url: `./?sala=${sala.codigo}`,
+          });
+        }
+      }
+      sala.datos.estado.rectaFinal.notificar = [];
+    }
     almacen.guardarSala({
       codigo: sala.codigo,
       juego: sala.juego,

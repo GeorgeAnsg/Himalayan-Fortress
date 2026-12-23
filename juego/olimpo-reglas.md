@@ -333,29 +333,53 @@ Marcas: `[CERRADA]` · `[PROPUESTA]` · `[ABIERTA]`
 
 ## 10. Sala Final y final de partida
 
-- **R57 [CERRADA, revisada]** Se acude a la Sala Final y se presenta la combinación ganadora
+- **R57 [CERRADA, revisada por R124]** Se acude a la Sala Final y se presenta la combinación ganadora
   para el reconocimiento del linaje. En el motor es el botón **Salir del Olimpo**,
-  que sale en tu turno, junto a «Realizar pruebas». Comprueba la tabla entera —los
-  cinco altares y sus cinco categorías— y no gasta jugada. La insignia no se
-  comprueba (R80).
-- **R57b [CERRADA, revisada]** La salida se pide **en el Olimpo, en tu turno**, no dentro de
+  que ahora está en la pestaña **Altares**, debajo de la tabla. Comprueba la tabla
+  entera —los cinco altares y sus cinco categorías— y no gasta jugada. La insignia
+  no se comprueba (R80).
+- **R57b [CERRADA, revisada por R124]** La salida se pide **en el Olimpo**, no dentro de
   una sala. El botón **solo aparece cuando tienes todos los augurios** (todas
   las pistas del cuadro en el cuaderno); si falta alguno, no se muestra. Con
   todos los augurios, la vista del Olimpo se queda **sin salas ni botón de
-  pruebas**: solo el mapa con las insignias, debajo el botón de salir y la
-  crónica. Si la tabla no está completa, el botón no deja presentarla.
-- **R58 [CERRADA]** Acierto = victoria. Fallo por pista falsa = rechazo y
-  penalización.
-- **R59 [CERRADA, revisada]** Fallar la validación cuesta **dos días**: si fallas
-  el día 5, puedes volver a probar el día 7. Sin coste material: en una partida
-  sin tope de días el precio es el tiempo perdido, y con él la carrera. El aviso
-  privado dice hasta qué día estás bloqueado, y la mesa ve que alguien lo intentó.
-- **R60 [CERRADA]** **No hay número fijo de jornadas**: la partida dura hasta
-  que alguien sale. El contador de días es solo reloj, y sirve de desempate si
-  hiciera falta. Con esto desaparece el andamio de cuatro días de R65.
-- **R61 [CERRADA]** **Solo gana el primero que valida.** En cuanto alguien
-  presenta la tabla entera, la partida termina; los demás pierden aunque les
-  falte una casilla.
+  pruebas**: solo el mapa con las insignias, un aviso y la crónica. Si la tabla
+  no está completa, el botón no deja presentarla.
+- **R58 [CERRADA, revisada por R124]** Acierto = sales del Olimpo. Fallo = no sales y
+  sumas **2 minutos** a tu tiempo final. Puedes intentarlo las veces que quieras.
+- **R59 [RETIRADA por R124]** Fallar la validación ya no cuesta dos días: en la
+  recta final cada fallo suma **2 minutos** al tiempo final. Solo cuenta el acierto;
+  el cronómetro no se reinicia.
+- **R60 [CERRADA, revisada por R124]** **No hay número fijo de jornadas**: la partida
+  dura hasta que alguien completa todos los augurios. Entonces la partida se para
+  y empieza la recta final (R124).
+- **R61 [RETIRADA por R124]** Ya no gana solo el primero que valida. Gana quien
+  obtiene la mejor puntuación total en la recta final (R124); la partida termina
+  cuando todos aciertan.
+
+### R124 [CERRADA] La recta final
+
+- **Se activa sola** cuando alguien consigue todos los augurios. La partida se
+  para: no hay más salas ni turnos. Todos reciben automáticamente todos los
+  augurios que les faltaban, con aviso privado. Nadie ve sus augurios hasta que
+  empieza su cuenta atrás.
+- **Empezar.** En la pestaña Altares sale un modal bloqueante: «Va a comenzar
+  tu cuenta atrás para resolver los altares. ¿Quieres empezar ya?». Con «Empezar ya»
+  arranca el cronómetro de ese jugador; el modal no se puede cerrar sin empezar.
+  El que consiguió todos los augurios ve un texto propio, y también tiene su botón
+  de empezar. Con la cuenta atrás empezada, el menú de abajo solo tiene Augurios,
+  Altares y la insignia en el centro (sin pulsar).
+- **Intentos.** El botón «Salir del Olimpo» está debajo de los altares. Se puede
+  fallar las veces que se quiera; cada fallo suma **2 minutos** al tiempo final.
+  El tiempo es desde que pulsa «Empezar» hasta que acierta; solo cuenta el
+  acierto. No hay castigo de días.
+- **Puntuación.** Total = velocidad + augurios. La velocidad vale hasta 60: el
+  más rápido se lleva los 60 enteros y el resto en proporción (60 × tiempo del
+  más rápido ÷ su tiempo). Los augurios valen hasta 40, en proporción a los que
+  tenía cada uno cuando se paró la partida (40 × sus augurios ÷ total). Se ve el
+  desglose en la pantalla de resultados.
+- **Final.** Según van acertando, cada uno ve la pantalla de resultados con la
+  lista ordenada por total. Cuando aciertan todos, la lista marca al ganador. Ya
+  no hay modal de ganador: se ve en la lista.
 
 ## 11. Plataforma (ya implementado)
 
@@ -925,7 +949,7 @@ nueva para R17, si te parece:
     cambio ir de farol deja **fuera de la validación** para siempre. Se resuelve
     al cerrar la condición —lo más probable, con la segunda: volver a la casa
     propia al quedar en evidencia—.
-  - En el motor, el cambio opcional cuesta **4 dracmas** (`COSTE_CAMBIO_INSIGNIA`, `olimpo.js`) y se ofrece en «Acciones libres» cuando ya has entrado en sala. El cambio obligado por fogata roja es gratis.
+  - En el motor, el cambio opcional cuesta **5 dracmas** (`COSTE_CAMBIO_INSIGNIA`, `olimpo.js`) y se ofrece en «Acciones libres» cuando ya has entrado en sala. El cambio obligado por fogata roja es gratis.
 - **R123 [CERRADA]** **O monstruo o ladrones, nunca las dos cosas.** Si esa
   noche **algún farsante ha marcado a alguien** para robar, **el monstruo no
   entra**: la noche es de los ladrones. Si no roba nadie, entra el monstruo
