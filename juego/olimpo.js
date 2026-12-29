@@ -2158,7 +2158,7 @@ const olimpo = {
        pierde. */
     if (esFarsante(estado, jugadorId) && yo.retoDia !== estado.dia) {
       for (const otro of enSuSala(estado, jugadorId)) {
-        acciones.push({ tipo: "retar", libre: true, victima: otro, texto: `Retar a ${nombreDe(estado, otro)}` });
+        acciones.push({ tipo: "retar", libre: true, victima: otro, texto: `Retar a ${nombreDe(estado, otro)} · 1 dracma` });
       }
     }
     /* Votar acusaciones pendientes en las que participa. */
@@ -2774,6 +2774,11 @@ const olimpo = {
       if (!otro || !esFarsante(estado, jugadorId)) return { estado, eventos };
       if (!enSuSala(estado, jugadorId).includes(victimaId)) return { estado, eventos };
       if (yo.retoDia === estado.dia) return { estado, eventos };
+      if ((yo.dracmas ?? 0) < 1) {
+        avisar(estado, jugadorId, "Necesitas 1 dracma para retar.");
+        return { estado, eventos };
+      }
+      yo.dracmas -= 1;
       yo.retoDia = estado.dia;
       const otroEsFarsante = esFarsante(estado, victimaId);
       const ganaYo = otroEsFarsante;

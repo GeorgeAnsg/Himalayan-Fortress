@@ -717,7 +717,7 @@ const CSS = `
 .ol-mapa-coste{position:absolute;left:50%;top:2.8cqi;transform:translate(-50%,-50%);display:inline-flex;align-items:center;justify-content:center;gap:.5cqi;padding:.45cqi 1.5cqi .45cqi .9cqi;border-radius:999px;background:rgba(12,10,8,.88);border:.5px solid rgba(230,193,105,.55);font:600 clamp(7px,1.55vw,10px)/1.25 -apple-system,system-ui,"Segoe UI",Roboto,Arial,sans-serif;letter-spacing:.07em;color:#f2d878;white-space:nowrap;pointer-events:none;z-index:4}
 .ol-mapa-coste-num{line-height:1}
 .ol-estancias .ol-mapa-coste img{display:block;width:2.8cqi;height:2.8cqi;object-fit:contain;border-radius:0}
-.ol-mapa-fichas{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);display:flex;align-items:center;justify-content:center;gap:5px}
+.ol-mapa-fichas{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);display:flex;align-items:center;justify-content:center;gap:5px}
 .ol-mapa-ficha{position:relative;display:grid;place-items:center;width:43px;height:43px;border-radius:50%;border:.5px solid rgba(255,255,255,.8);background:#0c0a08;box-shadow:0 2px 6px rgba(0,0,0,.6);font:700 10px/1 ui-serif,Georgia,serif;color:rgba(242,234,221,.7)}
 .ol-mapa-tu{position:absolute;top:-12px;left:50%;transform:translateX(-50%);font:700 8px/1 -apple-system,system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#ffd700;text-shadow:0 1px 2px rgba(0,0,0,.8);white-space:nowrap;z-index:10}
 .ol-estancias .ol-mapa-ficha img{display:block;width:100%;height:100%;border-radius:50%}
@@ -729,11 +729,16 @@ const CSS = `
 .ol-mapa-sala.on{border-color:var(--oro);background:linear-gradient(180deg,rgba(230,193,105,.22),rgba(120,90,40,.28));box-shadow:0 0 0 .5px var(--oro),0 0 16px rgba(230,193,105,.3)}
 .ol-mapa-sala:disabled{opacity:1;cursor:default;border-color:rgba(230,193,105,.22);background:linear-gradient(180deg,rgba(58,45,28,.04),rgba(26,21,15,.08))}
 .ol-mapa-sala:disabled .ol-mapa-coste{opacity:.7}
-.ol-mapa-ficha.tuya::after{content:"tú";position:absolute;left:50%;bottom:calc(100% + 2px);transform:translateX(-50%);padding:2px 5px;border-radius:999px;background:rgba(0,0,0,.75);border:.5px solid rgba(230,193,105,.5);font:700 9px/1 -apple-system,system-ui,"Segoe UI",Roboto,Arial,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#f2d878;white-space:nowrap;pointer-events:none}
+.ol-mapa-ficha.tuya::after{content:"tú";position:absolute;left:50%;top:calc(100% + 2px);transform:translateX(-50%);padding:2px 5px;border-radius:999px;background:rgba(0,0,0,.75);border:.5px solid rgba(230,193,105,.5);font:700 9px/1 -apple-system,system-ui,"Segoe UI",Roboto,Arial,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#f2d878;white-space:nowrap;pointer-events:none}
 .ol-mapa-ficha.tiene-botin{cursor:pointer}
 .ol-mapa-ficha.sin-jugar{opacity:.8;filter:grayscale(.6)}
 .ol-mapa-ficha.tiene-botin::before{content:attr(data-num);position:absolute;left:50%;bottom:calc(100% + 2px);transform:translateX(-50%);padding:2px 5px;border-radius:999px;background:rgba(0,0,0,.75);border:.5px solid rgba(230,193,105,.5);font:700 9px/1 -apple-system,system-ui,"Segoe UI",Roboto,Arial,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#f2d878;white-space:nowrap;pointer-events:none;z-index:2}
-.ol-mapa-ficha.tuya.tiene-botin::after{bottom:calc(100% + 20px)}
+@media (max-width:430px){
+.ol-mapa-ficha{width:37.8px;height:37.8px}
+.ol-mapa-fichas{bottom:calc(22px - 3%)}
+.ol-mapa-sep{height:18px}
+.ol-mapa-ficha.tiene-botin::before,.ol-mapa-ficha.tuya::after{font-size:8px;padding:1px 4px}
+}
 .ol-mapa-sep{align-self:center;width:1px;height:20px;background:rgba(230,193,105,.35);margin:0 2px;flex:0 0 auto}
 .ol-ficha-modal{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.6)}
 .ol-ficha-modal[hidden]{display:none}
@@ -993,6 +998,11 @@ const CSS = `
 .ol-guia-fases .ol-guia-paso-txt{align-items:flex-start;text-align:left}
 .ol-guia-fases .ol-guia-paso-txt{font-size:10px}
 .ol-guia-fases .ol-guia-paso-sub{font-size:9px}
+.ol-guia-panteon{display:inline-flex;align-items:center;white-space:nowrap}
+@media (max-width:430px){
+.ol-guia-panteon{flex-direction:column;align-items:flex-start;white-space:normal;gap:2px}
+.ol-guia-panteon-punto{display:none}
+}
 /* Stepper de semidioses: icono y textos centrados, como Acciones libres y Noche. */
 .ol-guia-semidioses .ol-guia-paso{justify-content:center;gap:8px;text-align:center}
 .ol-guia-semidioses .ol-guia-paso-txt{align-items:center;text-align:center}
@@ -2573,11 +2583,11 @@ export function pintar(contenedor, { publica, privada: privadaOriginal, jugadore
   if (!privada?.fogataRoja && !privada?.fogataVerde && !privada?.fogataAzul) {
     partesTituloPanteon.push(`<span style="color:#e6c169;${estFogata}">FOGATA AMARILLA</span>`);
   }
-  const tituloPanteon = partesTituloPanteon.join(" · ");
+  const tituloPanteon = partesTituloPanteon.map((parte) => `<span class="ol-guia-panteon-parte">${parte}</span>`).join("<span class=\"ol-guia-panteon-punto\"> · </span>");
   /* Stepper de arriba: 3 fases ancho completo: Olimpo, Panteón, Noche. */
   const pasosGuia = [
     { etiqueta: "OLIMPO", sub: `Pruebas ${entradasHoy}/${topeSalas}`, hecho: !!privada?.entroHoy, ahora: !privada?.entroHoy },
-    { etiqueta: `<span style="white-space:nowrap">${tituloPanteon}</span>`, sub: accionesPanteon.join(", "), hecho: panteonHecho, ahora: panteonAhora },
+    { etiqueta: `<span class="ol-guia-panteon">${tituloPanteon}</span>`, sub: accionesPanteon.join(", "), hecho: panteonHecho, ahora: panteonAhora },
     { etiqueta: "NOCHE", sub: "Casetas", hecho: !!milCaseta, ahora: nocheAhora },
   ];
   /* Lo ganado al empezar el día, con su motivo. */
@@ -3628,7 +3638,7 @@ ${pasosAcciones
             <p class="ol-nota ol-centrado" style="margin:6px 0 0;">${yaRobo.length ? `Marcados ${yaRobo.length}.` : "Toca a quién quieres robar. De cada uno te llevas una cosa, la primera de su bolsa."}</p>
           </div>` : ""}
         ${privada?.entroHoy && (!privada?.fogataRojaObligado || !!privada?.cambioInsigniaPendiente) && !roboEnCurso && (pasoActivo === null || pasoActivo === "Acciones libres") ? `<section class="ol-acciones-libres">
-          <h4 class="ol-acciones-titulo">Acciones libres</h4>
+          <h4 class="ol-acciones-titulo">2 · Acciones libres</h4>
           <div class="ol-acciones-sub">
             <h5>Acusar</h5>
             ${acusarMesa || acusarDirecta
@@ -3652,7 +3662,8 @@ ${pasosAcciones
             <div class="ol-acciones-botones">
               ${retos.map((a) => {
                 const otro = semidioses.find((j) => j.id === a.victima);
-                return `<button class="ol-parar" type="button" data-retar="${esc(a.victima)}" style="width:100%;height:42px;font-size:12px;">Retar a ${esc(otro?.nombre ?? a.victima)}</button>`;
+                const sinDracmaReto = (privada?.dracmas ?? 0) < 1;
+                return `<button class="ol-parar" type="button" data-retar="${esc(a.victima)}"${sinDracmaReto ? ' disabled style="opacity:.7;width:100%;height:42px;font-size:12px;position:relative;padding-right:26px;"' : ' style="width:100%;height:42px;font-size:12px;position:relative;padding-right:26px;"'}>${esc(otro?.nombre ?? a.victima)}<span style="position:absolute;top:50%;transform:translateY(-50%);right:8px;display:inline-flex;align-items:center;gap:2.4px;padding:3px 6px;border-radius:10.8px;background:rgba(0,0,0,.6);color:#fff;font:700 11px/1 ui-sans-serif,system-ui,sans-serif;"><img src="/app/juegos/olimpo/img/ui/dracma.png" alt="" style="width:14.4px;height:14.4px;object-fit:contain;" />1</span></button>`;
               }).join("")}
             </div>
           </div>` : ""}
@@ -3666,7 +3677,7 @@ ${pasosAcciones
               <select data-preguntar-numero style="padding:8px 24px 8px 10px;border-radius:8px;border:1px solid rgba(242,234,221,.2);background:rgba(255,255,255,.04);color:rgba(242,234,221,.9);font-size:13px;">
                 ${Array.from({ length: 15 }, (_, i) => i + 1).map((n) => `<option value="${n}">${n}</option>`).join("")}
               </select>
-              <button class="ol-parar" type="button" data-preguntar-btn style="width:100%;height:42px;font-size:12px;position:relative;padding-right:13px;">Preguntar<span style="position:absolute;top:50%;transform:translateY(-50%);right:13px;display:inline-flex;align-items:center;gap:2.4px;padding:3px 6px;border-radius:10.8px;background:rgba(0,0,0,.6);color:#fff;font:700 11px/1 ui-sans-serif,system-ui,sans-serif;"><img src="/app/juegos/olimpo/img/ui/dracma.png" alt="" style="width:14.4px;height:14.4px;object-fit:contain;" />1</span></button>
+              <button class="ol-parar" type="button" data-preguntar-btn style="width:100%;height:42px;font-size:12px;position:relative;padding:0 13px;text-align:left;">Preguntar<span style="position:absolute;top:50%;transform:translateY(-50%);right:13px;display:inline-flex;align-items:center;gap:2.4px;padding:3px 6px;border-radius:10.8px;background:rgba(0,0,0,.6);color:#fff;font:700 11px/1 ui-sans-serif,system-ui,sans-serif;"><img src="/app/juegos/olimpo/img/ui/dracma.png" alt="" style="width:14.4px;height:14.4px;object-fit:contain;" />1</span></button>
             </div>
           </div>` : ""}
           ${!privada?.fogataRojaObligado && (privada?.dracmas ?? 0) >= 5 && acciones.some((a) => a.tipo === "cambiar_farol")
@@ -3690,8 +3701,8 @@ ${pasosAcciones
               </div>
             </div>`).join("")}</div>
         </section>` : `<div data-acusaciones hidden></div>`}
-        ${enEscondite && puedeElegirNoche && (pasoActivo === null || pasoActivo === "Elegir caseta (noche)") ? `<section class="ol-acciones-libres">
-          <h4 class="ol-acciones-titulo">Noche</h4>
+        ${enEscondite && puedeElegirNoche && (pasoActivo === null || pasoActivo === "Acciones libres" || pasoActivo === "Elegir caseta (noche)") ? `<section class="ol-acciones-libres">
+          <h4 class="ol-acciones-titulo">3 · Noche</h4>
           <button class="ol-parar ol-llevar" type="button" data-noche-abrir style="width:100%"${bloqueoNoche ? " disabled" : ""}>Elegir dónde pasar la noche</button>
           <p class="ol-nota ol-centrado" style="margin:0;">${esc(bloqueoNoche || "Cuando termines en el Panteón, elige dónde duermes.")}</p>
         </section>` : ""}
