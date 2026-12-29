@@ -2626,7 +2626,11 @@ ${pasosGuia
   if (robos.length) {
     /* El farsante (o quien lleva las Manos) marca a quién roba antes de
        elegir caseta. */
-    pasosAcciones.push({ etiqueta: "A quién robo", hecho: marcados > 0, ahora: false });
+    /* El paso de robo no acaba hasta marcar a todos los que se pueden robar
+       (uno si hay una persona en la sala, dos si hay dos o más): si no, al
+       marcar solo a una se cerraba el bloque de robo y no salía ni acciones
+       libres ni la caseta. */
+    pasosAcciones.push({ etiqueta: "A quién robo", hecho: marcados >= robos.length, ahora: false });
   }
   const acusadosHoy = new Set(privada?.acusadosHoy ?? []);
   const hayGenteAcusable = semidioses.some(
