@@ -2637,11 +2637,15 @@ ${pasosGuia
       String(j.insignia).toLowerCase() === String(insigniaActual ?? "").toLowerCase()
   );
   const hayObjetosUsables = (acciones ?? []).some((a) => a.tipo === "usar_objeto" && ["cristal", "antorcha", "manos", "escudo", "daga", "balanza", "mascara", "espejo"].includes(a.objeto));
+  /* El stepper no puede pedir una acusación que el motor no ofrece (sin
+     dracmas, siendo farsante o con la acusación del día ya hecha): si no,
+     el paso queda pendiente para siempre y tapa la caseta de la noche. */
+  const hayAcusacionUsable = (acciones ?? []).some((a) => a.tipo === "acusar_impostor" || a.tipo === "acusar_directo");
   const cambioOpcionalDisponible = !privada?.fogataRojaObligado && (privada?.dracmas ?? 0) >= 5 && (acciones ?? []).some((a) => a.tipo === "cambiar_farol");
   const retos = (acciones ?? []).filter((a) => a.tipo === "retar");
   const retoDisponible = retos.length > 0;
-  if (hayGenteAcusable || hayObjetosUsables || cambioOpcionalDisponible || retoDisponible) {
-    pasosAcciones.push({ etiqueta: "Acciones libres", hecho: (!!privada?.acusacionHoy || !hayGenteAcusable) && !hayObjetosUsables && !cambioOpcionalDisponible && !retoDisponible, ahora: false });
+  if (hayAcusacionUsable || hayObjetosUsables || cambioOpcionalDisponible || retoDisponible) {
+    pasosAcciones.push({ etiqueta: "Acciones libres", hecho: !hayAcusacionUsable && !hayObjetosUsables && !cambioOpcionalDisponible && !retoDisponible, ahora: false });
   }
   const acusPendientesAcc = privada?.acusacionesPendientes ?? [];
   if (acusPendientesAcc.length) {
